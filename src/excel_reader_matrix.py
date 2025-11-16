@@ -349,24 +349,57 @@ class ExcelMatrixReader:
         Returns:
             List of account names in Excel order
         """
-        from openpyxl import load_workbook
+        import xlwings as xw
+        from pathlib import Path
         
         sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        app = None
+        wb = None
+        created_app = False
         
         try:
-            wb = load_workbook(self.file_path, data_only=True)
-            sheet = wb[sheet_name]
+            # Try to use existing Excel instance first
+            try:
+                for existing_app in xw.apps:
+                    for book in existing_app.books:
+                        if Path(book.fullname).resolve() == Path(self.file_path).resolve():
+                            app = existing_app
+                            wb = book
+                            logger.debug(f"Using existing Excel instance for {self.file_path}")
+                            break
+                    if wb:
+                        break
+            except:
+                pass
+            
+            # If not found in existing instances, open new
+            if not wb:
+                app = xw.App(visible=False)
+                created_app = True
+                wb = app.books.open(self.file_path)
+            
+            sheet = wb.sheets[sheet_name]
             
             # Read account names from header row
-            account_names = self._read_range_openpyxl(sheet, Config.CELL_ACCOUNTS)
+            account_names = self._read_range(sheet, Config.CELL_ACCOUNTS)
             
-            wb.close()
+            # Only close if we created the app
+            if created_app:
+                wb.close()
+                app.quit()
             
             # Filter out empty/None values
             return [name for name in account_names if name and str(name).strip()]
             
         except Exception as e:
             logger.error(f"Failed to read account order from Excel: {e}")
+            if created_app and app:
+                try:
+                    if wb:
+                        wb.close()
+                    app.quit()
+                except:
+                    pass
             return []
     
     def get_symbol_order(self, sheet_name: str = None) -> List[str]:
@@ -380,24 +413,57 @@ class ExcelMatrixReader:
         Returns:
             List of symbols in Excel order (filtered to non-empty)
         """
-        from openpyxl import load_workbook
+        import xlwings as xw
+        from pathlib import Path
         
         sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        app = None
+        wb = None
+        created_app = False
         
         try:
-            wb = load_workbook(self.file_path, data_only=True)
-            sheet = wb[sheet_name]
+            # Try to use existing Excel instance first
+            try:
+                for existing_app in xw.apps:
+                    for book in existing_app.books:
+                        if Path(book.fullname).resolve() == Path(self.file_path).resolve():
+                            app = existing_app
+                            wb = book
+                            logger.debug(f"Using existing Excel instance for {self.file_path}")
+                            break
+                    if wb:
+                        break
+            except:
+                pass
+            
+            # If not found in existing instances, open new
+            if not wb:
+                app = xw.App(visible=False)
+                created_app = True
+                wb = app.books.open(self.file_path)
+            
+            sheet = wb.sheets[sheet_name]
             
             # Read symbols from first column
-            symbols = self._read_range_openpyxl(sheet, Config.CELL_SYMBOLS)
+            symbols = self._read_range(sheet, Config.CELL_SYMBOLS)
             
-            wb.close()
+            # Only close if we created the app
+            if created_app:
+                wb.close()
+                app.quit()
             
             # Filter out empty/None values
             return [symbol for symbol in symbols if symbol and str(symbol).strip()]
             
         except Exception as e:
             logger.error(f"Failed to read symbol order from Excel: {e}")
+            if created_app and app:
+                try:
+                    if wb:
+                        wb.close()
+                    app.quit()
+                except:
+                    pass
             return []
     
     def read_order_data_static(self,

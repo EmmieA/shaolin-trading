@@ -112,11 +112,14 @@ class ActiveOrdersTab(QWidget):
     def load_excel_order(self):
         """Load account and symbol order from Excel to preserve display order."""
         try:
-            reader = ExcelMatrixReader(Config.EXCEL_FILE)
-            self.account_order = reader.get_account_order()
-            self.symbol_order = reader.get_symbol_order()
-            logger.info(f"Loaded account order from Excel: {self.account_order}")
-            logger.info(f"Loaded symbol order from Excel: {self.symbol_order}")
+            reader = ExcelMatrixReader(Config.EXCEL_FILE_PATH)
+            # Use BUY sheet for now (most common case)
+            # TODO: Could be enhanced to detect which sheet based on order actions in DB
+            sheet_name = Config.EXCEL_SHEET_NAME_BUY
+            self.account_order = reader.get_account_order(sheet_name=sheet_name)
+            self.symbol_order = reader.get_symbol_order(sheet_name=sheet_name)
+            logger.info(f"Loaded account order from Excel ({sheet_name}): {self.account_order}")
+            logger.info(f"Loaded symbol order from Excel ({sheet_name}): {self.symbol_order}")
         except Exception as e:
             logger.warning(f"Could not load order from Excel: {e}")
             self.account_order = []
