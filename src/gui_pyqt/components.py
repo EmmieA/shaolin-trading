@@ -94,8 +94,8 @@ class ChipButton(QPushButton):
             QPushButton {{
                 background-color: rgba({r}, {g}, {b}, 0.15);
                 color: {color};
-                border: 1px solid rgba({r}, {g}, {b}, 0.3);
-                border-radius: 16px;
+                border: 0px solid rgba({r}, {g}, {b}, 0.3);
+                border-radius: 12px;
                 padding: 0px 10px;
                 font-size: 11pt;
                 font-weight: 700;
@@ -111,7 +111,7 @@ class ChipButton(QPushButton):
             QPushButton:disabled {{
                 background-color: rgba(128, 128, 128, 0.1);
                 color: rgba(128, 128, 128, 0.5);
-                border: 1px solid rgba(128, 128, 128, 0.2);
+                border: 0px solid rgba(128, 128, 128, 0.2);
             }}
         """)
     

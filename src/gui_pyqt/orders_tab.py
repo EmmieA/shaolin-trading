@@ -71,7 +71,8 @@ class OrdersTab(QWidget):
         self.load_sell_btn = ChipButton(
             text="Load Sell Orders",
             icon="fa5s.sign-out-alt",
-            color="#F44336"  # Material Red
+            # color="#F44336"  # Material Red
+            color="#F42F21"
         )
         self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
         button_layout.addWidget(self.load_sell_btn)
