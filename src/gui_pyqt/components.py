@@ -34,7 +34,7 @@ class TabTitle(QLabel):
                 font-weight: 600;
                 color: #ffffff;
                 padding-top: 16px;
-                padding-bottom: 24px;
+                padding-bottom: 16px;
                 margin-bottom: 0px;
             }
         """)

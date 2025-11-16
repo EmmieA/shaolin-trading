@@ -156,6 +156,9 @@ class OrdersTab(QWidget):
         # Center-align headers
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
         
+        # Connect signal for auto-recalculation when quantities are edited
+        self.table.itemChanged.connect(self.on_quantity_changed)
+        
         layout.addWidget(self.table)
         
         # Status label
@@ -360,64 +363,84 @@ class OrdersTab(QWidget):
         if not self.symbol_data:
             return
         
+        # Block signals during initial population to avoid triggering itemChanged
+        self.table.blockSignals(True)
+        
         # Set up table structure
         num_symbols = len(self.symbol_data)
         num_accounts = len(self.account_names)
         
-        # Columns: Include checkbox | Symbol | BUY AT | Account1 | Account2 | ... | Action
-        num_columns = 4 + num_accounts
+        # Columns: Include | Symbol | Buy At | Account1 | Account2 | ... | Action | Total Shares
+        num_columns = 5 + num_accounts
         self.table.setRowCount(num_symbols)
         self.table.setColumnCount(num_columns)
         
         # Set headers with extra spacing
-        headers = ['  Include  ', '  Symbol  ', '  Buy At  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ']
+        headers = ['  Include  ', '  Symbol  ', '  Buy At  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ', '  Total Shares  ']
         self.table.setHorizontalHeaderLabels(headers)
         
         # Populate rows (preserve Excel order - no sorting)
         for row, (symbol, data) in enumerate(self.symbol_data.items()):
-            # Include checkbox (traditional centered checkbox)
+            # Include checkbox (traditional centered checkbox) - not editable
             checkbox_item = QTableWidgetItem()
             checkbox_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
             checkbox_item.setCheckState(Qt.CheckState.Unchecked)
             self.table.setItem(row, 0, checkbox_item)
             
-            # Symbol (bold)
+            # Symbol (bold, read-only)
             symbol_item = QTableWidgetItem(symbol)
+            symbol_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             font = symbol_item.font()
             font.setBold(True)
             symbol_item.setFont(font)
             self.table.setItem(row, 1, symbol_item)
             
-            # Buy At price (formatted as currency, green, right-aligned)
+            # Buy At price (formatted as currency, green, right-aligned, read-only)
             price = data.get('price')
             if price is not None:
                 price_item = QTableWidgetItem(f"${price:.2f}")
+                price_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 price_item.setForeground(Qt.GlobalColor.darkGreen)
                 price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 2, price_item)
             else:
                 # No price available
                 price_item = QTableWidgetItem("-")
+                price_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 price_item.setForeground(Qt.GlobalColor.gray)
                 price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 2, price_item)
             
             # Quantities for each account (right-aligned)
+            total_qty = 0
             for col_idx, account in enumerate(self.account_names):
                 qty = data['accounts'].get(account, 0)
                 if qty > 0:
                     qty_item = QTableWidgetItem(str(qty))
                     qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row, 3 + col_idx, qty_item)
+                    total_qty += qty
                 else:
                     item = QTableWidgetItem("-")
                     item.setForeground(Qt.GlobalColor.gray)
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row, 3 + col_idx, item)
             
-            # Action (last column)
+            # Action (read-only)
             action_col = 3 + num_accounts
-            self.table.setItem(row, action_col, QTableWidgetItem(data['action']))
+            action_item = QTableWidgetItem(data['action'])
+            action_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            self.table.setItem(row, action_col, action_item)
+            
+            # Total Shares (sum of all accounts, bold, right-aligned, read-only, last column)
+            total_col = 3 + num_accounts + 1
+            total_item = QTableWidgetItem(str(total_qty))
+            total_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            font = total_item.font()
+            font.setBold(True)
+            total_item.setFont(font)
+            self.table.setItem(row, total_col, total_item)
         
         # Resize columns to fit content (important after font size changes!)
         self.table.resizeColumnsToContents()
@@ -429,11 +452,13 @@ class OrdersTab(QWidget):
         
         # Ensure minimum widths for readability
         action_col = 3 + num_accounts
+        total_col = 3 + num_accounts + 1
         min_widths = {
             0: 100,  # Include checkbox column
             1: 120,  # Symbol column
             2: 100,  # Buy At price column
-            action_col: 100,  # Action column (last)
+            action_col: 100,  # Action column
+            total_col: 120,  # Total Shares column (last)
         }
         for col, min_width in min_widths.items():
             if self.table.columnWidth(col) < min_width:
@@ -443,6 +468,60 @@ class OrdersTab(QWidget):
         for col in range(3, action_col):
             if self.table.columnWidth(col) < 90:
                 self.table.setColumnWidth(col, 90)
+        
+        # Re-enable signals now that table is populated
+        self.table.blockSignals(False)
+    
+    def on_quantity_changed(self, item):
+        """Recalculate total when a quantity is edited."""
+        if item is None:
+            return
+        
+        row = item.row()
+        col = item.column()
+        
+        # Only recalculate if a quantity column was changed (columns 3 to 3+num_accounts-1)
+        num_accounts = len(self.account_names)
+        if col < 3 or col >= 3 + num_accounts:
+            return
+        
+        # Validate that the new value is a valid integer
+        try:
+            new_value = item.text().strip()
+            if new_value == "" or new_value == "-":
+                # Treat empty or "-" as 0
+                qty = 0
+            else:
+                qty = int(new_value)
+                if qty < 0:
+                    raise ValueError("Quantity cannot be negative")
+        except ValueError:
+            # Invalid input, revert to previous value or 0
+            self.table.blockSignals(True)
+            item.setText("0")
+            self.table.blockSignals(False)
+            QMessageBox.warning(self, "Invalid Input", "Quantity must be a positive integer or 0.")
+            return
+        
+        # Recalculate the total for this row
+        total_qty = 0
+        for account_col in range(3, 3 + num_accounts):
+            cell_item = self.table.item(row, account_col)
+            if cell_item:
+                cell_text = cell_item.text().strip()
+                if cell_text and cell_text != "-":
+                    try:
+                        total_qty += int(cell_text)
+                    except ValueError:
+                        pass
+        
+        # Update the Total Shares column (last column, block signals to avoid infinite loop)
+        total_col = 3 + num_accounts + 1
+        total_item = self.table.item(row, total_col)
+        if total_item:
+            self.table.blockSignals(True)
+            total_item.setText(str(total_qty))
+            self.table.blockSignals(False)
     
     def submit_orders(self):
         """Submit orders to Schwab."""
