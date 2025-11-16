@@ -53,7 +53,49 @@ layout.addWidget(title)
 - Bottom padding: 24px
 - White color
 
-### 2. **SectionTitle** - Subsection headers
+### 2. **ChipButton** - Material UI chip-style button
+```python
+from src.gui_pyqt.components import ChipButton
+
+# Create a chip button with custom color and icon
+buy_btn = ChipButton(
+    text="Load BUY Orders",
+    icon="fa5s.dollar-sign",    # QtAwesome icon
+    color="#4CAF50"             # Material Green
+)
+buy_btn.clicked.connect(lambda: do_something())
+
+# Common Material colors:
+# Green (Success): #4CAF50
+# Red (Error): #F44336
+# Blue (Info): #2196F3
+# Orange (Warning): #FF9800
+# Purple (Primary): #9C27B0
+
+# Without icon
+simple_chip = ChipButton(text="Simple Chip", color="#2196F3")
+
+# Disabled state
+chip.setEnabled(False)  # Automatically styled as gray
+```
+
+**Styling:**
+- Translucent background (15% opacity of color)
+- Rounded corners (16px border-radius)
+- Subtle border matching the color (30% opacity)
+- Compact padding: 6px 16px
+- Font: 11pt, weight 500
+- Hover state: 25% opacity background
+- Pressed state: 35% opacity background
+- Disabled state: Gray with low opacity
+
+**Use Cases:**
+- Action triggers (Load, Save, Refresh)
+- Filter chips
+- Tag-like buttons
+- Compact action buttons that don't need heavy emphasis
+
+### 3. **SectionTitle** - Subsection headers
 ```python
 from src.gui_pyqt.components import SectionTitle
 
@@ -65,7 +107,7 @@ layout.addWidget(section)
 - Font: 14pt, weight 600
 - Bottom padding: 16px
 
-### 3. **StatusLabel** - Colored status messages
+### 4. **StatusLabel** - Colored status messages
 ```python
 from src.gui_pyqt.components import StatusLabel
 
@@ -84,7 +126,7 @@ status.set_status("❌ Failed to load", status_type="error")
 - Warning: Yellow
 - Info: Blue
 
-### 4. **InfoLabel** - Small help text
+### 5. **InfoLabel** - Small help text
 ```python
 from src.gui_pyqt.components import InfoLabel
 
@@ -97,7 +139,7 @@ layout.addWidget(info)
 - Dimmed color (70% opacity)
 - Small padding
 
-### 5. **Card** - Container with border/background
+### 6. **Card** - Container with border/background
 ```python
 from src.gui_pyqt.components import Card
 

@@ -195,7 +195,7 @@ class Section(QWidget):
             }
             self.layout.setSpacing(spacing_map.get(spacing, 16))
     
-    def addWidget(self, widget, stretch=0, alignment=Qt.AlignmentFlag.Align(0)):
+    def addWidget(self, widget, stretch=0, alignment=Qt.AlignmentFlag(0)):
         """Add widget to section."""
         self.layout.addWidget(widget, stretch, alignment)
     

@@ -4,8 +4,9 @@ Reusable UI components for consistent styling across tabs.
 This is the PyQt6 equivalent of React components - 
 reusable widgets with encapsulated styling and behavior.
 """
-from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout
+from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton
 from PyQt6.QtCore import Qt
+import qtawesome as qta
 
 
 class TabTitle(QLabel):
@@ -40,6 +41,85 @@ class TabTitle(QLabel):
         
         # Allow HTML formatting if needed
         self.setTextFormat(Qt.TextFormat.RichText)
+
+
+class ChipButton(QPushButton):
+    """
+    Material UI-style chip button with custom color theming.
+    
+    Like a React component with props:
+    <ChipButton color="#4CAF50" icon="fa5s.check" text="Approve" />
+    
+    Usage:
+        buy_btn = ChipButton(
+            text="Load BUY Orders",
+            icon="fa5s.dollar-sign",
+            color="#4CAF50"  # Material Green
+        )
+        buy_btn.clicked.connect(lambda: do_something())
+    
+    Common Material colors:
+        Green (Success): #4CAF50
+        Red (Error): #F44336
+        Blue (Info): #2196F3
+        Orange (Warning): #FF9800
+        Purple (Primary): #9C27B0
+    """
+    
+    def __init__(self, text: str, icon: str = None, color: str = "#2196F3", parent=None):
+        """
+        Create a chip-style button.
+        
+        Args:
+            text: Button text
+            icon: QtAwesome icon name (e.g., 'fa5s.check', 'fa5s.times')
+            color: Hex color for the chip theme (default: Material Blue)
+            parent: Parent widget
+        """
+        # Set up button with icon if provided
+        if icon:
+            icon_obj = qta.icon(icon, color=color)
+            super().__init__(icon_obj, f" {text}", parent)
+        else:
+            super().__init__(text, parent)
+        
+        # Store color for style generation
+        self.color = color
+        
+        # Convert hex color to RGB for rgba() usage
+        r, g, b = self._hex_to_rgb(color)
+        
+        # Apply chip styling with theme color
+        self.setStyleSheet(f"""
+            QPushButton {{
+                background-color: rgba({r}, {g}, {b}, 0.15);
+                color: {color};
+                border: 1px solid rgba({r}, {g}, {b}, 0.3);
+                border-radius: 16px;
+                padding: 0px 10px;
+                font-size: 11pt;
+                font-weight: 700;
+                text-transform: none;
+            }}
+            QPushButton:hover {{
+                background-color: rgba({r}, {g}, {b}, 0.25);
+                border: 1px solid rgba({r}, {g}, {b}, 0.5);
+            }}
+            QPushButton:pressed {{
+                background-color: rgba({r}, {g}, {b}, 0.35);
+            }}
+            QPushButton:disabled {{
+                background-color: rgba(128, 128, 128, 0.1);
+                color: rgba(128, 128, 128, 0.5);
+                border: 1px solid rgba(128, 128, 128, 0.2);
+            }}
+        """)
+    
+    @staticmethod
+    def _hex_to_rgb(hex_color: str) -> tuple:
+        """Convert hex color to RGB tuple."""
+        hex_color = hex_color.lstrip('#')
+        return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
 
 
 class SectionTitle(QLabel):

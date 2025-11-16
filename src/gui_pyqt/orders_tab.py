@@ -16,7 +16,8 @@ from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
-from src.gui_pyqt.components import TabTitle
+from src.gui_pyqt.components import TabTitle, ChipButton
+from src.gui_pyqt.spacing import add_vertical_spacer
 
 
 class OrdersTab(QWidget):
@@ -51,32 +52,50 @@ class OrdersTab(QWidget):
         header = TabTitle("Submit Orders from Excel")
         layout.addWidget(header)
         
-        # Action buttons
+        # Action buttons (using reusable ChipButton component)
         button_layout = QHBoxLayout()
         
-        self.load_buy_btn = QPushButton(qta.icon('fa5s.arrow-circle-up', color='green'), " Load BUY Orders")
+        # Load BUY chip
+        self.load_buy_btn = ChipButton(
+            text="Load Buy Orders",
+            icon="fa5s.dollar-sign",
+            color="#56CB5A"
+        )
         self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
         button_layout.addWidget(self.load_buy_btn)
         
-        self.load_sell_btn = QPushButton(qta.icon('fa5s.arrow-circle-down', color='red'), " Load SELL Orders")
+        # Spacing between chips
+        button_layout.addSpacing(6)
+        
+        # Load SELL chip
+        self.load_sell_btn = ChipButton(
+            text="Load Sell Orders",
+            icon="fa5s.sign-out-alt",
+            color="#F44336"  # Material Red
+        )
         self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
         button_layout.addWidget(self.load_sell_btn)
         
-        self.refresh_btn = QPushButton(qta.icon('fa5s.sync', color='white'), " Refresh from Excel")
+        # Spacing between chips
+        button_layout.addSpacing(6)
+        
+        # Refresh chip
+        self.refresh_btn = ChipButton(
+            text="Refresh",
+            icon="fa5s.sync",
+            color="#2196F3"  # Material Blue
+        )
         self.refresh_btn.clicked.connect(self.refresh_from_excel)
         self.refresh_btn.setEnabled(False)
-        self.refresh_btn.setStyleSheet("QPushButton { background-color: #2196F3; color: white; padding: 8px; }")
         button_layout.addWidget(self.refresh_btn)
-        
+
+        # Add a stretch to push the button layout to the left
         button_layout.addStretch()
         
-        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
-        self.submit_btn.clicked.connect(self.submit_orders)
-        self.submit_btn.setEnabled(False)
-        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
-        button_layout.addWidget(self.submit_btn)
-        
         layout.addLayout(button_layout)
+        
+        # Add spacing below button row using spacing system
+        add_vertical_spacer(layout, "lg")  # 24px space
 
         # Order type and timing selection (on same row)
         order_instructions_layout = QHBoxLayout()
@@ -108,6 +127,12 @@ class OrdersTab(QWidget):
         
         # Push everything to the left
         order_instructions_layout.addStretch()
+        
+        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
+        self.submit_btn.clicked.connect(self.submit_orders)
+        self.submit_btn.setEnabled(False)
+        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
+        order_instructions_layout.addWidget(self.submit_btn)
         
         # Add the horizontal layout to the vertical layout (only once!)
         layout.addLayout(order_instructions_layout)
