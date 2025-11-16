@@ -321,12 +321,17 @@ class ActiveOrdersTab(QWidget):
         # Order type and price
         if order.order_type == "LIMIT" and order.limit_price:
             type_label = QLabel(f"@ LIMIT ${order.limit_price:.2f}")
+        elif order.order_type == "STOP" and order.stop_price:
+            type_label = QLabel(f"@ STOP ${order.stop_price:.2f}")
+        elif order.order_type == "STOP_LIMIT" and order.stop_price and order.limit_price:
+            type_label = QLabel(f"@ STOP ${order.stop_price:.2f} / LIMIT ${order.limit_price:.2f}")
         elif order.order_type == "MARKET":
             type_label = QLabel("@ MARKET")
         else:
+            # Fallback for other order types
             type_label = QLabel(f"@ {order.order_type}")
         type_label.setStyleSheet("font-size: 11pt; color: rgba(255, 255, 255, 0.7);")
-        type_label.setMinimumWidth(140)
+        type_label.setMinimumWidth(180)  # Increased for STOP_LIMIT display
         row.addWidget(type_label)
         
         # Duration

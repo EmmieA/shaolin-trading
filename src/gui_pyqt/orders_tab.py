@@ -111,7 +111,8 @@ class OrdersTab(QWidget):
         self.order_type_combo = QComboBox()
         self.order_type_combo.addItems(['MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT', 'TRAILSTOP', 'TRAILSTOPLIMIT', 'MOC', 'LOC'])
         self.order_type_combo.setCurrentText(Config.DEFAULT_ORDER_TYPE)
-        self.order_type_combo.setMinimumWidth(150)
+        self.order_type_combo.setMinimumWidth(200)
+        self.order_type_combo.currentTextChanged.connect(self.update_price_columns_state)  # Connect to update handler
         order_instructions_layout.addWidget(self.order_type_combo)
         
         # Space between the two dropdowns
@@ -195,6 +196,36 @@ class OrdersTab(QWidget):
         # Status label
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
+    
+    def update_price_columns_state(self):
+        """Update Limit Price column based on selected Order Type."""
+        if not hasattr(self, 'table') or self.table.rowCount() == 0:
+            return
+        
+        order_type = self.order_type_combo.currentText()
+        
+        # Define when Limit Price column is editable
+        # Limit Price = column 3
+        # Note: Stop Price is always set to Buy At price behind the scenes
+        limit_editable = order_type in ['LIMIT', 'STOP_LIMIT', 'TRAILSTOPLIMIT', 'LOC']
+        
+        logger.info(f"Updating price column for order type '{order_type}': Limit editable={limit_editable}")
+        
+        # Update all rows
+        for row in range(self.table.rowCount()):
+            # Update Limit Price column (column 3)
+            limit_item = self.table.item(row, 3)
+            if limit_item and limit_item.text() != "-":
+                if limit_editable:
+                    # Make editable with white background
+                    limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEditable)
+                    limit_item.setBackground(Qt.GlobalColor.white)
+                    limit_item.setForeground(Qt.GlobalColor.black)
+                else:
+                    # Make read-only with gray background
+                    limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                    limit_item.setBackground(Qt.GlobalColor.lightGray)
+                    limit_item.setForeground(Qt.GlobalColor.darkGray)
     
     def set_submit_button_enabled(self, enabled: bool):
         """Enable or disable submit button with appropriate icon color."""
@@ -413,13 +444,13 @@ class OrdersTab(QWidget):
         num_symbols = len(self.symbol_data)
         num_accounts = len(self.account_names)
         
-        # Columns: Include | Symbol | Buy At | Account1 | Account2 | ... | Action | Total Shares
-        num_columns = 5 + num_accounts
+        # Columns: Include | Symbol | Buy At | Limit Price | Account1 | Account2 | ... | Action | Total Shares
+        num_columns = 6 + num_accounts
         self.table.setRowCount(num_symbols)
         self.table.setColumnCount(num_columns)
         
         # Set headers with extra spacing
-        headers = ['  Include  ', '  Symbol  ', '  Buy At  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ', '  Total Shares  ']
+        headers = ['  Include  ', '  Symbol  ', '  Buy At  ', '  Limit Price  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ', '  Total Shares  ']
         self.table.setHorizontalHeaderLabels(headers)
         
         # Populate rows (preserve Excel order - no sorting)
@@ -454,6 +485,21 @@ class OrdersTab(QWidget):
                 price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 2, price_item)
             
+            # Limit Price (editable, defaults to Buy At price)
+            if price is not None:
+                limit_item = QTableWidgetItem(f"{price:.2f}")
+                limit_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                limit_item.setData(Qt.ItemDataRole.UserRole, price)  # Store raw value
+                self.table.setItem(row, 3, limit_item)
+            else:
+                limit_item = QTableWidgetItem("-")
+                limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                limit_item.setForeground(Qt.GlobalColor.gray)
+                limit_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(row, 3, limit_item)
+            
+            # Note: Stop Price is not shown in UI but will be set to Buy At price for API calls
+            
             # Quantities for each account (right-aligned)
             total_qty = 0
             for col_idx, account in enumerate(self.account_names):
@@ -461,22 +507,22 @@ class OrdersTab(QWidget):
                 if qty > 0:
                     qty_item = QTableWidgetItem(str(qty))
                     qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    self.table.setItem(row, 3 + col_idx, qty_item)
+                    self.table.setItem(row, 4 + col_idx, qty_item)
                     total_qty += qty
                 else:
                     item = QTableWidgetItem("-")
                     item.setForeground(Qt.GlobalColor.gray)
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    self.table.setItem(row, 3 + col_idx, item)
+                    self.table.setItem(row, 4 + col_idx, item)
             
             # Action (read-only)
-            action_col = 3 + num_accounts
+            action_col = 4 + num_accounts
             action_item = QTableWidgetItem(data['action'])
             action_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             self.table.setItem(row, action_col, action_item)
             
             # Total Shares (sum of all accounts, bold, right-aligned, read-only, last column)
-            total_col = 3 + num_accounts + 1
+            total_col = 4 + num_accounts + 1
             total_item = QTableWidgetItem(str(total_qty))
             total_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -494,12 +540,13 @@ class OrdersTab(QWidget):
             self.table.setColumnWidth(col, current_width + 40)  # Add 40px padding
         
         # Ensure minimum widths for readability
-        action_col = 3 + num_accounts
-        total_col = 3 + num_accounts + 1
+        action_col = 4 + num_accounts
+        total_col = 4 + num_accounts + 1
         min_widths = {
             0: 100,  # Include checkbox column
             1: 120,  # Symbol column
             2: 100,  # Buy At price column
+            3: 120,  # Limit Price column
             action_col: 100,  # Action column
             total_col: 120,  # Total Shares column (last)
         }
@@ -508,12 +555,15 @@ class OrdersTab(QWidget):
                 self.table.setColumnWidth(col, min_width)
         
         # Account columns get minimum width too
-        for col in range(3, action_col):
+        for col in range(4, action_col):
             if self.table.columnWidth(col) < 90:
                 self.table.setColumnWidth(col, 90)
         
         # Re-enable signals now that table is populated
         self.table.blockSignals(False)
+        
+        # Update price columns based on current order type selection
+        self.update_price_columns_state()
     
     def on_quantity_changed(self, item):
         """Recalculate total when a quantity is edited."""
@@ -523,9 +573,9 @@ class OrdersTab(QWidget):
         row = item.row()
         col = item.column()
         
-        # Only recalculate if a quantity column was changed (columns 3 to 3+num_accounts-1)
+        # Only recalculate if a quantity column was changed (columns 4 to 4+num_accounts-1)
         num_accounts = len(self.account_names)
-        if col < 3 or col >= 3 + num_accounts:
+        if col < 4 or col >= 4 + num_accounts:
             return
         
         # Validate that the new value is a valid integer
@@ -548,7 +598,7 @@ class OrdersTab(QWidget):
         
         # Recalculate the total for this row
         total_qty = 0
-        for account_col in range(3, 3 + num_accounts):
+        for account_col in range(4, 4 + num_accounts):
             cell_item = self.table.item(row, account_col)
             if cell_item:
                 cell_text = cell_item.text().strip()
@@ -559,7 +609,7 @@ class OrdersTab(QWidget):
                         pass
         
         # Update the Total Shares column (last column, block signals to avoid infinite loop)
-        total_col = 3 + num_accounts + 1
+        total_col = 4 + num_accounts + 1
         total_item = self.table.item(row, total_col)
         if total_item:
             self.table.blockSignals(True)
@@ -597,25 +647,75 @@ class OrdersTab(QWidget):
         logger.info(f"Applying current selections: order_type='{current_order_type}', duration='{current_duration}'")
         print(f"DEBUG: At submit time - order_type='{current_order_type}', duration='{current_duration}'")
         
-        # Update all orders with current combo box selections
+        # Build a map of symbol -> (buy_at_price, limit_price) from table
+        symbol_prices = {}
+        for row in range(self.table.rowCount()):
+            symbol_item = self.table.item(row, 1)
+            if symbol_item:
+                symbol = symbol_item.text()
+                
+                # Read Buy At price from column 2 (this becomes stop_price)
+                buy_at_item = self.table.item(row, 2)
+                buy_at_price = None
+                if buy_at_item and buy_at_item.text() not in ["-", ""]:
+                    try:
+                        # Remove $ if present
+                        price_text = buy_at_item.text().replace('$', '').strip()
+                        buy_at_price = float(price_text)
+                    except ValueError:
+                        logger.warning(f"Invalid buy at price for {symbol}: {buy_at_item.text()}")
+                
+                # Read Limit Price from column 3
+                limit_item = self.table.item(row, 3)
+                limit_price = None
+                if limit_item and limit_item.text() not in ["-", ""]:
+                    try:
+                        limit_price = float(limit_item.text())
+                    except ValueError:
+                        logger.warning(f"Invalid limit price for {symbol}: {limit_item.text()}")
+                
+                symbol_prices[symbol] = (buy_at_price, limit_price)
+        
+        # Update all orders with current combo box selections and prices from table
         for order in orders_to_submit:
             order.order_type = current_order_type
             order.duration = current_duration
             
-            # For LIMIT orders, ensure limit_price is set (should be from Excel "Buy At" price)
-            if current_order_type == "LIMIT" and not order.limit_price:
-                logger.warning(f"LIMIT order for {order.symbol} has no limit_price! Using current_price if available.")
-                if hasattr(order, 'current_price') and order.current_price:
-                    order.limit_price = order.current_price
+            # Get prices from table for this symbol
+            if order.symbol in symbol_prices:
+                buy_at_price, limit_price = symbol_prices[order.symbol]
+                
+                # Only set prices based on order type
+                if current_order_type in ['LIMIT', 'STOP_LIMIT', 'LOC']:
+                    order.limit_price = limit_price
                 else:
-                    logger.error(f"Cannot submit LIMIT order for {order.symbol} - no price available!")
-                    QMessageBox.critical(
-                        self,
-                        "Missing Price",
-                        f"Cannot submit LIMIT order for {order.symbol} - no price available.\n\n"
-                        "Please ensure the 'Buy At' price is in the Excel sheet."
-                    )
-                    return
+                    order.limit_price = None  # Clear limit price for non-LIMIT orders
+                
+                if current_order_type in ['STOP', 'STOP_LIMIT', 'TRAILSTOP']:
+                    order.stop_price = buy_at_price  # Stop price is the Buy At price
+                else:
+                    order.stop_price = None  # Clear stop price for non-STOP orders
+                
+                logger.info(f"Applied prices for {order.symbol}: order_type={current_order_type}, limit=${order.limit_price}, stop=${order.stop_price}")
+            
+            # Validate that required prices are set
+            if current_order_type in ['LIMIT', 'STOP_LIMIT', 'LOC'] and not order.limit_price:
+                QMessageBox.critical(
+                    self,
+                    "Missing Limit Price",
+                    f"Cannot submit {current_order_type} order for {order.symbol} - no limit price set.\n\n"
+                    "Please ensure the Limit Price column has a valid price."
+                )
+                return
+            
+            if current_order_type in ['STOP', 'STOP_LIMIT'] and not order.stop_price:
+                QMessageBox.critical(
+                    self,
+                    "Missing Buy At Price",
+                    f"Cannot submit {current_order_type} order for {order.symbol} - no Buy At price available.\n\n"
+                    "The Buy At price is used as the stop price."
+                )
+                return
         
         # Show summary
         symbol_list = ", ".join(sorted(enabled_symbols))
