@@ -39,10 +39,26 @@ def apply_custom_styles(app: QApplication):
     QTableWidget {
         border-radius: 8px;
         gridline-color: rgba(255, 255, 255, 0.1);
+        font-size: 12pt;  /* Table content font size */
     }
     
     QTableWidget::item {
-        padding: 8px;
+        padding: 12px 16px;  /* Vertical | Horizontal spacing */
+        min-height: 40px;    /* Row height */
+    }
+    
+    /* Table headers */
+    QHeaderView::section {
+        background-color: rgba(0, 0, 0, 0.3);
+        padding: 12px 16px;  /* Match cell padding */
+        font-weight: 700;
+        font-size: 12pt;
+        border: none;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+    }
+    
+    QHeaderView::section:horizontal {
+        border-right: 1px solid rgba(255, 255, 255, 0.1);
     }
     
     /* Tab widget styling */

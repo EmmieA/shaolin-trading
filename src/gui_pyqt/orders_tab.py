@@ -73,7 +73,7 @@ class OrdersTab(QWidget):
         order_instructions_layout.addWidget(timing_label)
         
         self.timing_combo = QComboBox()
-        self.timing_combo.addItems(['GTC', 'DAY', 'EXT', 'GTC_EXT', 'AM', 'PM'])
+        self.timing_combo.addItems(['DAY', 'GTC', 'GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO', 'AM', 'PM'])
         self.timing_combo.setCurrentText(Config.DEFAULT_ORDER_TIMING)
         self.timing_combo.setMinimumWidth(150)
         order_instructions_layout.addWidget(self.timing_combo)
@@ -119,6 +119,14 @@ class OrdersTab(QWidget):
         self.table = QTableWidget()
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        
+        # Make row numbers wider and more readable
+        self.table.verticalHeader().setDefaultSectionSize(40)  # Row height
+        self.table.verticalHeader().setMinimumWidth(50)  # Row number column width
+        
+        # Center-align headers
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        
         layout.addWidget(self.table)
         
         # Status label
@@ -329,18 +337,18 @@ class OrdersTab(QWidget):
         num_symbols = len(self.symbol_data)
         num_accounts = len(self.account_names)
         
-        # Columns: Enable checkbox | Symbol | Action | Account1 | Account2 | ...
+        # Columns: Include checkbox | Symbol | Action | Account1 | Account2 | ...
         num_columns = 3 + num_accounts
         self.table.setRowCount(num_symbols)
         self.table.setColumnCount(num_columns)
         
-        # Set headers
-        headers = ['Enable', 'Symbol', 'Action'] + self.account_names
+        # Set headers with extra spacing
+        headers = ['  Include  ', '  Symbol  ', '  Action  '] + [f'  {name}  ' for name in self.account_names]
         self.table.setHorizontalHeaderLabels(headers)
         
         # Populate rows
         for row, (symbol, data) in enumerate(sorted(self.symbol_data.items())):
-            # Enable checkbox
+            # Include checkbox
             checkbox = QCheckBox()
             checkbox.setChecked(True)
             checkbox_widget = QWidget()
@@ -365,6 +373,29 @@ class OrdersTab(QWidget):
                     item = QTableWidgetItem("-")
                     item.setForeground(Qt.GlobalColor.gray)
                     self.table.setItem(row, 3 + col_idx, item)
+        
+        # Resize columns to fit content (important after font size changes!)
+        self.table.resizeColumnsToContents()
+        
+        # Add generous padding to all columns for breathing room
+        for col in range(self.table.columnCount()):
+            current_width = self.table.columnWidth(col)
+            self.table.setColumnWidth(col, current_width + 40)  # Add 40px padding
+        
+        # Ensure minimum widths for readability
+        min_widths = {
+            0: 100,  # Include checkbox column
+            1: 120,  # Symbol column
+            2: 100,  # Action column
+        }
+        for col, min_width in min_widths.items():
+            if self.table.columnWidth(col) < min_width:
+                self.table.setColumnWidth(col, min_width)
+        
+        # Account columns get minimum width too
+        for col in range(3, self.table.columnCount()):
+            if self.table.columnWidth(col) < 90:
+                self.table.setColumnWidth(col, 90)
     
     def submit_orders(self):
         """Submit orders to Schwab."""
