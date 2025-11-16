@@ -358,8 +358,12 @@ class OrdersTab(QWidget):
             checkbox_layout.setContentsMargins(0, 0, 0, 0)
             self.table.setCellWidget(row, 0, checkbox_widget)
             
-            # Symbol
-            self.table.setItem(row, 1, QTableWidgetItem(symbol))
+            # Symbol (bold)
+            symbol_item = QTableWidgetItem(symbol)
+            font = symbol_item.font()
+            font.setBold(True)
+            symbol_item.setFont(font)
+            self.table.setItem(row, 1, symbol_item)
             
             # Action
             self.table.setItem(row, 2, QTableWidgetItem(data['action']))
