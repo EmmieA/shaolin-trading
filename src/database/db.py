@@ -42,6 +42,7 @@ class OrderDatabase:
                 order_type TEXT NOT NULL,
                 limit_price REAL,
                 stop_price REAL,
+                duration TEXT DEFAULT 'DAY',
                 status TEXT NOT NULL,
                 submitted_at TEXT NOT NULL,
                 filled_at TEXT,
@@ -83,9 +84,9 @@ class OrderDatabase:
         cursor.execute('''
             INSERT INTO orders (
                 schwab_order_id, account, symbol, quantity, action, order_type,
-                limit_price, stop_price, status, submitted_at, filled_at,
+                limit_price, stop_price, duration, status, submitted_at, filled_at,
                 filled_quantity, filled_price, notes, replaced_by, replaces
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             order.schwab_order_id,
             order.account,
@@ -95,6 +96,7 @@ class OrderDatabase:
             order.order_type,
             order.limit_price,
             order.stop_price,
+            order.duration,
             order.status.value if isinstance(order.status, OrderStatus) else order.status,
             order.submitted_at.isoformat() if order.submitted_at else datetime.now().isoformat(),
             order.filled_at.isoformat() if order.filled_at else None,
@@ -130,7 +132,7 @@ class OrderDatabase:
     
     def get_active_orders(self) -> List[TrackedOrder]:
         """
-        Get all active orders (PENDING, SUBMITTED, PARTIALLY_FILLED).
+        Get all active orders (PENDING, SUBMITTED, PARTIALLY_FILLED, SIMULATED).
         
         Returns:
             List of TrackedOrder objects
@@ -138,28 +140,34 @@ class OrderDatabase:
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT * FROM orders 
-            WHERE status IN ('PENDING', 'SUBMITTED', 'PARTIALLY_FILLED')
+            WHERE status IN ('PENDING', 'SUBMITTED', 'PARTIALLY_FILLED', 'SIMULATED')
             ORDER BY submitted_at DESC
         ''')
         
         return [self._row_to_order(row) for row in cursor.fetchall()]
     
-    def get_all_orders(self, limit: int = 100) -> List[TrackedOrder]:
+    def get_all_orders(self, limit: int = None) -> List[TrackedOrder]:
         """
         Get all orders, most recent first.
         
         Args:
-            limit: Maximum number of orders to return
+            limit: Maximum number of orders to return (None for all)
         
         Returns:
             List of TrackedOrder objects
         """
         cursor = self.conn.cursor()
-        cursor.execute('''
-            SELECT * FROM orders 
-            ORDER BY submitted_at DESC
-            LIMIT ?
-        ''', (limit,))
+        if limit is None:
+            cursor.execute('''
+                SELECT * FROM orders 
+                ORDER BY submitted_at DESC
+            ''')
+        else:
+            cursor.execute('''
+                SELECT * FROM orders 
+                ORDER BY submitted_at DESC
+                LIMIT ?
+            ''', (limit,))
         
         return [self._row_to_order(row) for row in cursor.fetchall()]
     
@@ -233,6 +241,7 @@ class OrderDatabase:
             order_type=row['order_type'],
             limit_price=row['limit_price'],
             stop_price=row['stop_price'],
+            duration=row['duration'],
             status=OrderStatus(row['status']),
             submitted_at=datetime.fromisoformat(row['submitted_at']) if row['submitted_at'] else None,
             filled_at=datetime.fromisoformat(row['filled_at']) if row['filled_at'] else None,
@@ -242,6 +251,34 @@ class OrderDatabase:
             replaced_by=row['replaced_by'],
             replaces=row['replaces']
         )
+    
+    def clear_all_orders(self) -> int:
+        """
+        Delete ALL orders from the database.
+        USE WITH CAUTION - primarily for testing/development.
+        
+        Returns:
+            Number of orders deleted
+        """
+        cursor = self.conn.cursor()
+        
+        # Count before deletion
+        cursor.execute("SELECT COUNT(*) FROM orders")
+        count = cursor.fetchone()[0]
+        
+        if count == 0:
+            return 0
+        
+        # Delete all orders
+        cursor.execute("DELETE FROM orders")
+        self.conn.commit()
+        
+        # Vacuum to reclaim space
+        cursor.execute("VACUUM")
+        
+        logger.warning(f"CLEARED ALL ORDERS: Deleted {count} order(s) from database")
+        
+        return count
     
     def close(self):
         """Close database connection."""

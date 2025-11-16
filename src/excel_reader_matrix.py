@@ -32,7 +32,8 @@ class ExcelMatrixReader:
     def read_order_data(self, 
                         sheet_name: str = None,
                         action: str = "BUY",
-                        order_type: str = "MARKET") -> Dict[str, List[Any]]:
+                        order_type: str = "MARKET",
+                        duration: str = "DAY") -> Dict[str, List[Any]]:
         """
         Read order data from Excel matrix format.
         
@@ -40,9 +41,10 @@ class ExcelMatrixReader:
             sheet_name: Sheet name (uses config default if not provided)
             action: BUY or SELL (determined by sheet)
             order_type: Order type (defaults to MARKET)
+            duration: Order duration (defaults to DAY)
         
         Returns:
-            Dictionary with keys: accounts, symbols, quantities, actions, order_types
+            Dictionary with keys: accounts, symbols, quantities, actions, order_types, limit_prices, stop_prices, durations
         
         Raises:
             ValueError: If data validation fails
@@ -93,7 +95,8 @@ class ExcelMatrixReader:
                 quantities_matrix,
                 current_prices,
                 action,
-                order_type
+                order_type,
+                duration
             )
             
             # Validate raw data
@@ -204,7 +207,8 @@ class ExcelMatrixReader:
                          quantities_matrix: List[List[Any]],
                          current_prices: List[str],
                          action: str,
-                         order_type: str) -> Dict[str, List[Any]]:
+                         order_type: str,
+                         duration: str = "DAY") -> Dict[str, List[Any]]:
         """
         Convert matrix format to order list format.
         
@@ -215,6 +219,7 @@ class ExcelMatrixReader:
             current_prices: List of current prices (from RTD, parallel to symbols)
             action: BUY or SELL
             order_type: Order type
+            duration: Order duration (DAY, GTC, etc.)
         
         Returns:
             Dictionary with parallel lists for orders
@@ -280,12 +285,33 @@ class ExcelMatrixReader:
                 order_types.append(order_type)
                 prices.append(current_price)  # Add price (may be None)
         
+        # For LIMIT orders, use current price as limit price
+        limit_prices = []
+        stop_prices = []
+        durations = []
+        
+        for i, ot in enumerate(order_types):
+            # Use current price as limit price for LIMIT/STOP_LIMIT orders
+            if ot in ['LIMIT', 'STOP_LIMIT']:
+                limit_prices.append(prices[i])
+            else:
+                limit_prices.append(None)
+            
+            # Stop prices are typically set separately (not implemented yet)
+            stop_prices.append(None)
+            
+            # Use the duration passed in (DAY, GTC, etc.)
+            durations.append(duration)
+        
         return {
             'accounts': accounts,
             'symbols': order_symbols,
             'quantities': quantities,
             'actions': actions,
             'order_types': order_types,
+            'limit_prices': limit_prices,
+            'stop_prices': stop_prices,
+            'durations': durations,
             'current_prices': prices
         }
     
@@ -315,7 +341,8 @@ class ExcelMatrixReader:
     def read_order_data_static(self,
                                sheet_name: str = None,
                                action: str = "BUY",
-                               order_type: str = "MARKET") -> Dict[str, List[Any]]:
+                               order_type: str = "MARKET",
+                               duration: str = "DAY") -> Dict[str, List[Any]]:
         """
         Read order data using openpyxl (for static Excel files).
         Alternative that doesn't require Excel to be installed.
@@ -324,6 +351,7 @@ class ExcelMatrixReader:
             sheet_name: Sheet name
             action: BUY or SELL
             order_type: Order type
+            duration: Order duration (DAY, GTC, etc.)
         
         Returns:
             Dictionary with order data
@@ -359,7 +387,8 @@ class ExcelMatrixReader:
                 quantities_matrix,
                 current_prices,
                 action,
-                order_type
+                order_type,
+                duration
             )
             
             # Validate

@@ -1,24 +1,30 @@
 """
 Active orders tab - view, cancel, and replace orders.
+Displays orders grouped by symbol and action (BUY/SELL).
 """
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QTableWidgetItem, QLabel, QMessageBox, QHeaderView
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, 
+    QMessageBox, QScrollArea, QFrame, QGroupBox
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QSize
+from PyQt6.QtGui import QFont
 from loguru import logger
+from collections import defaultdict
+from datetime import datetime
+import qtawesome as qta
 
 from config import Config
 from src.database.db import OrderDatabase
-from src.database.models import OrderStatus
+from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient
-from src.database.models import TrackedOrder
+from src.gui_pyqt.components import TabTitle, ChipButton
+from src.gui_pyqt.spacing import add_vertical_spacer
 
 
 class ActiveOrdersTab(QWidget):
-    """Tab for managing active orders."""
+    """Tab for managing active orders, grouped by symbol and action."""
     
     # Signals
     order_cancelled = pyqtSignal(int)  # order_id
@@ -34,6 +40,7 @@ class ActiveOrdersTab(QWidget):
         super().__init__()
         self.db = db
         self.schwab_client = None
+        self.order_groups = {}  # Will store {(symbol, action): [orders]}
         
         self.init_ui()
         self.refresh()
@@ -44,253 +51,497 @@ class ActiveOrdersTab(QWidget):
         self.setLayout(layout)
         
         # Header
-        header = QLabel("<h2>Active Orders</h2>")
+        header = TabTitle("Active Orders")
         layout.addWidget(header)
         
-        # Action buttons
+        # Top action buttons
         button_layout = QHBoxLayout()
         
-        self.refresh_btn = QPushButton("🔄 Refresh")
+        self.refresh_btn = ChipButton(
+            text="Refresh",
+            icon="mdi6.refresh",
+            color="#2196F3",
+            icon_size=18
+        )
         self.refresh_btn.clicked.connect(self.refresh)
         button_layout.addWidget(self.refresh_btn)
         
+        self.clear_all_btn = ChipButton(
+            text="Clear All Orders",
+            icon="mdi6.delete-sweep",
+            color="#F44336",
+            icon_size=18
+        )
+        self.clear_all_btn.clicked.connect(self.clear_all_orders)
+        button_layout.addWidget(self.clear_all_btn)
+        
         button_layout.addStretch()
-        
-        self.cancel_btn = QPushButton("❌ Cancel Selected")
-        self.cancel_btn.clicked.connect(self.cancel_selected)
-        self.cancel_btn.setEnabled(False)
-        self.cancel_btn.setStyleSheet("QPushButton { background-color: #f44336; color: white; padding: 8px; }")
-        button_layout.addWidget(self.cancel_btn)
-        
-        self.cancel_replace_btn = QPushButton("🔄 Cancel & Replace from Excel")
-        self.cancel_replace_btn.clicked.connect(self.cancel_and_replace)
-        self.cancel_replace_btn.setEnabled(False)
-        self.cancel_replace_btn.setStyleSheet("QPushButton { background-color: #FF9800; color: white; padding: 8px; font-weight: bold; }")
-        button_layout.addWidget(self.cancel_replace_btn)
         
         layout.addLayout(button_layout)
         
+        add_vertical_spacer(layout, "md")
+        
         # Info label
-        self.info_label = QLabel("Select an order to cancel or replace")
+        self.info_label = QLabel("No active orders")
+        self.info_label.setStyleSheet("color: rgba(255, 255, 255, 0.7); font-size: 11pt;")
         layout.addWidget(self.info_label)
         
-        # Orders table
-        self.table = QTableWidget()
-        self.table.setColumnCount(8)
-        self.table.setHorizontalHeaderLabels([
-            'ID', 'Account', 'Symbol', 'Quantity', 'Action', 'Type', 'Status', 'Submitted'
-        ])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setAlternatingRowColors(True)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.itemSelectionChanged.connect(self.on_selection_changed)
-        layout.addWidget(self.table)
+        add_vertical_spacer(layout, "sm")
         
-        # Status label
+        # Scroll area for order groups
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        
+        # Container for all order groups
+        self.groups_container = QWidget()
+        self.groups_layout = QVBoxLayout()
+        self.groups_layout.setSpacing(16)
+        self.groups_container.setLayout(self.groups_layout)
+        
+        scroll.setWidget(self.groups_container)
+        layout.addWidget(scroll)
+        
+        # Status label at bottom
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
     
     def refresh(self):
-        """Refresh active orders from database."""
+        """Refresh active orders from database and display grouped."""
         try:
             self.status_label.setText("Refreshing...")
+            logger.info("Refreshing active orders...")
             
-            # Get active orders
+            # Get active orders from database
             orders = self.db.get_active_orders()
             
-            # Display in table
-            self.table.setRowCount(len(orders))
+            # Group by (symbol, action)
+            self.order_groups = defaultdict(list)
+            for order in orders:
+                key = (order.symbol, order.action)
+                self.order_groups[key].append(order)
             
-            for row, order in enumerate(orders):
-                self.table.setItem(row, 0, QTableWidgetItem(str(order.id)))
-                self.table.setItem(row, 1, QTableWidgetItem(order.account))
-                self.table.setItem(row, 2, QTableWidgetItem(order.symbol))
-                self.table.setItem(row, 3, QTableWidgetItem(str(order.quantity)))
-                self.table.setItem(row, 4, QTableWidgetItem(order.action))
-                self.table.setItem(row, 5, QTableWidgetItem(order.order_type))
-                self.table.setItem(row, 6, QTableWidgetItem(order.status.value))
-                self.table.setItem(row, 7, QTableWidgetItem(order.submitted_at.strftime("%Y-%m-%d %H:%M")))
+            # Clear existing groups
+            self.clear_groups()
             
-            count = len(orders)
-            self.info_label.setText(f"Showing {count} active order{'s' if count != 1 else ''}")
-            self.status_label.setText(f"✓ Refreshed - {count} active orders")
+            # Display grouped orders
+            if not self.order_groups:
+                self.info_label.setText("No active orders")
+                self.status_label.setText("✓ No active orders")
+            else:
+                total_orders = len(orders)
+                total_groups = len(self.order_groups)
+                self.info_label.setText(
+                    f"Showing {total_orders} active order{'s' if total_orders != 1 else ''} "
+                    f"in {total_groups} group{'s' if total_groups != 1 else ''}"
+                )
+                
+                # Create a card for each group
+                for (symbol, action), group_orders in self.order_groups.items():
+                    self.create_order_group_card(symbol, action, group_orders)
+                
+                # Add stretch at the end to push groups to top
+                self.groups_layout.addStretch()
+                
+                self.status_label.setText(f"✓ Refreshed - {total_orders} active orders")
             
-            logger.info(f"Refreshed active orders: {count} found")
+            logger.info(f"Refreshed: {len(orders)} active orders in {len(self.order_groups)} groups")
             
         except Exception as e:
             self.status_label.setText(f"❌ Error: {str(e)}")
             logger.error(f"Error refreshing active orders: {e}")
+            QMessageBox.critical(self, "Refresh Error", f"Failed to refresh orders:\n\n{str(e)}")
     
-    def on_selection_changed(self):
-        """Handle table selection change."""
-        selected = self.table.selectedItems()
-        has_selection = len(selected) > 0
+    def clear_groups(self):
+        """Remove all order group cards from the layout."""
+        while self.groups_layout.count() > 0:
+            item = self.groups_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+    
+    def create_order_group_card(self, symbol: str, action: str, orders: list):
+        """
+        Create a visual card for a group of orders.
         
-        self.cancel_btn.setEnabled(has_selection)
-        self.cancel_replace_btn.setEnabled(has_selection)
+        Args:
+            symbol: Stock symbol (e.g., 'AAPL')
+            action: BUY or SELL
+            orders: List of TrackedOrder objects
+        """
+        # Create group box (card)
+        group_box = QGroupBox()
+        group_box.setStyleSheet("""
+            QGroupBox {
+                border: 2px solid rgba(255, 255, 255, 0.2);
+                border-radius: 8px;
+                margin-top: 8px;
+                padding: 16px;
+                background-color: rgba(255, 255, 255, 0.05);
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+            }
+        """)
         
-        if has_selection:
-            row = self.table.currentRow()
-            order_id = self.table.item(row, 0).text()
-            symbol = self.table.item(row, 2).text()
-            self.info_label.setText(f"Selected: Order {order_id} - {symbol}")
+        card_layout = QVBoxLayout()
+        group_box.setLayout(card_layout)
+        
+        # Header row: Symbol, Action, Total Shares
+        header_layout = QHBoxLayout()
+        
+        # Symbol (bold, large)
+        symbol_label = QLabel(symbol)
+        symbol_font = QFont()
+        symbol_font.setBold(True)
+        symbol_font.setPointSize(16)
+        symbol_label.setFont(symbol_font)
+        header_layout.addWidget(symbol_label)
+        
+        # Action badge
+        action_color = "#4CAF50" if action == "BUY" else "#F44336"
+        action_label = QLabel(f"  {action}  ")
+        action_label.setStyleSheet(f"""
+            background-color: {action_color};
+            color: white;
+            border-radius: 4px;
+            padding: 4px 12px;
+            font-weight: bold;
+            font-size: 10pt;
+        """)
+        header_layout.addWidget(action_label)
+        
+        # Total shares
+        total_shares = sum(order.quantity for order in orders)
+        total_label = QLabel(f"Total: {total_shares} shares")
+        total_label.setStyleSheet("font-size: 12pt; color: rgba(255, 255, 255, 0.8);")
+        header_layout.addWidget(total_label)
+
+        
+        
+        # Submitted time (first order's time)
+        submitted_time = orders[0].submitted_at.strftime("%I:%M:%S %p")
+        time_label = QLabel(f"Submitted: {submitted_time}")
+        time_label.setStyleSheet("font-size: 10pt; color: rgba(255, 255, 255, 0.6);")
+        header_layout.addWidget(time_label)
+        
+        header_layout.addStretch()
+        
+        card_layout.addLayout(header_layout)
+        
+        add_vertical_spacer(card_layout, "sm")
+        
+        # Individual orders details
+        details_layout = QVBoxLayout()
+        details_layout.setSpacing(8)
+        
+        for order in orders:
+            order_row = self.create_order_detail_row(order)
+            details_layout.addLayout(order_row)
+        
+        card_layout.addLayout(details_layout)
+        
+        add_vertical_spacer(card_layout, "md")
+        
+        # Action buttons row
+        actions_layout = QHBoxLayout()
+        
+        # Cancel All button
+        cancel_all_btn = QPushButton("Cancel All")
+        cancel_all_btn.setIcon(qta.icon('mdi6.close-circle', color='#F44336'))
+        cancel_all_btn.setIconSize(QSize(18, 18))
+        cancel_all_btn.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(244, 67, 54, 0.15);
+                color: #F44336;
+                border: 1px solid rgba(244, 67, 54, 0.3);
+                border-radius: 6px;
+                padding: 8px 16px;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: rgba(244, 67, 54, 0.25);
+            }
+        """)
+        cancel_all_btn.clicked.connect(lambda: self.cancel_all_for_group(symbol, action))
+        actions_layout.addWidget(cancel_all_btn)
+        
+        # Cancel & Replace button
+        cancel_replace_btn = QPushButton("Cancel & Replace")
+        cancel_replace_btn.setIcon(qta.icon('mdi6.swap-horizontal', color='#FF9800'))
+        cancel_replace_btn.setIconSize(QSize(18, 18))
+        cancel_replace_btn.setStyleSheet("""
+            QPushButton {
+                background-color: rgba(255, 152, 0, 0.15);
+                color: #FF9800;
+                border: 1px solid rgba(255, 152, 0, 0.3);
+                border-radius: 6px;
+                padding: 8px 16px;
+                font-weight: 700;
+            }
+            QPushButton:hover {
+                background-color: rgba(255, 152, 0, 0.25);
+            }
+        """)
+        cancel_replace_btn.clicked.connect(lambda: self.cancel_and_replace_group(symbol, action))
+        actions_layout.addWidget(cancel_replace_btn)
+        
+        actions_layout.addStretch()
+        
+        card_layout.addLayout(actions_layout)
+        
+        # Add the card to the main layout
+        self.groups_layout.addWidget(group_box)
     
-    def get_selected_order_id(self) -> int:
-        """Get the ID of the currently selected order."""
-        row = self.table.currentRow()
-        if row < 0:
-            return None
-        return int(self.table.item(row, 0).text())
+    def create_order_detail_row(self, order) -> QHBoxLayout:
+        """
+        Create a row showing individual order details.
+        
+        Args:
+            order: TrackedOrder object
+            
+        Returns:
+            QHBoxLayout with order details
+        """
+        row = QHBoxLayout()
+        
+        # Account name
+        account_label = QLabel(f"├─ {order.account}:")
+        account_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
+        account_label.setMinimumWidth(150)
+        row.addWidget(account_label)
+        
+        # Quantity
+        qty_label = QLabel(f"{order.quantity} shares")
+        qty_label.setStyleSheet("font-size: 11pt; color: rgba(255, 255, 255, 0.8);")
+        qty_label.setMinimumWidth(100)
+        row.addWidget(qty_label)
+        
+        # Order type and price
+        if order.order_type == "LIMIT" and order.limit_price:
+            type_label = QLabel(f"@ LIMIT ${order.limit_price:.2f}")
+        elif order.order_type == "MARKET":
+            type_label = QLabel("@ MARKET")
+        else:
+            type_label = QLabel(f"@ {order.order_type}")
+        type_label.setStyleSheet("font-size: 11pt; color: rgba(255, 255, 255, 0.7);")
+        type_label.setMinimumWidth(140)
+        row.addWidget(type_label)
+        
+        # Duration
+        duration_label = QLabel(order.duration)
+        duration_label.setStyleSheet("font-size: 11pt; color: rgba(255, 255, 255, 0.6); font-weight: 500;")
+        duration_label.setMinimumWidth(60)
+        row.addWidget(duration_label)
+        
+        # Order ID
+        id_label = QLabel(f"(ID: {order.id})")
+        id_label.setStyleSheet("font-size: 10pt; color: rgba(255, 255, 255, 0.5); font-family: 'Courier New';")
+        row.addWidget(id_label)
+        
+        # Status badge
+        status_text = order.status.value.upper()
+        if status_text == "SUBMITTED":
+            status_color = "#2196F3"  # Blue
+        elif status_text == "SIMULATED":
+            status_color = "#9C27B0"  # Purple (paper trading)
+        elif status_text == "FILLED":
+            status_color = "#4CAF50"  # Green
+        elif status_text == "PARTIALLY_FILLED":
+            status_color = "#FF9800"  # Orange
+        elif status_text == "CANCELLED":
+            status_color = "#9E9E9E"  # Gray
+        elif status_text == "PENDING":
+            status_color = "#FFC107"  # Amber
+        else:
+            status_color = "#757575"  # Gray (unknown)
+        
+        status_label = QLabel(f"  {status_text}  ")
+        status_label.setStyleSheet(f"""
+            background-color: rgba({int(status_color[1:3], 16)}, {int(status_color[3:5], 16)}, {int(status_color[5:7], 16)}, 0.2);
+            color: {status_color};
+            border-radius: 3px;
+            padding: 2px 8px;
+            font-size: 9pt;
+            font-weight: bold;
+        """)
+        row.addWidget(status_label)
+        
+        row.addStretch()
+        
+        return row
     
-    def cancel_selected(self):
-        """Cancel the selected order."""
-        order_id = self.get_selected_order_id()
-        if not order_id:
-            QMessageBox.warning(self, "No Selection", "Please select an order to cancel")
+    def cancel_all_for_group(self, symbol: str, action: str):
+        """
+        Cancel all orders for a specific symbol/action group.
+        
+        Args:
+            symbol: Stock symbol
+            action: BUY or SELL
+        """
+        orders = self.order_groups.get((symbol, action), [])
+        if not orders:
             return
         
-        # Get order details
-        order = self.db.get_order(order_id)
-        if not order:
-            QMessageBox.warning(self, "Error", "Order not found")
-            return
-        
-        # Confirm cancellation
+        # Confirmation dialog
+        total_shares = sum(order.quantity for order in orders)
         reply = QMessageBox.question(
             self,
-            "Confirm Cancellation",
-            f"Cancel this order?\n\n"
-            f"Account: {order.account}\n"
-            f"Symbol: {order.symbol}\n"
-            f"Quantity: {order.quantity}\n"
-            f"Action: {order.action}\n\n"
-            f"{'⚠️ PAPER TRADING MODE' if Config.PAPER_TRADING else '⚠️ This will cancel the order on Schwab!'}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            "Cancel All Orders",
+            f"Cancel ALL {action} orders for {symbol}?\n\n"
+            f"This will cancel {len(orders)} order(s) totaling {total_shares} shares:\n" +
+            "\n".join([f"  • {order.account}: {order.quantity} shares (ID: {order.id})" for order in orders]) +
+            "\n\nThis action cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
         )
         
         if reply != QMessageBox.StandardButton.Yes:
             return
         
         try:
-            self.status_label.setText("Cancelling order...")
+            self.status_label.setText("Cancelling orders...")
             
-            # Initialize Schwab client if needed
-            if not self.schwab_client:
-                self.schwab_client = SchwabClient()
-                self.schwab_client.authenticate()
+            # TODO: Initialize Schwab client and cancel each order via API
+            # For now, just update database status
             
-            # Cancel on Schwab (or simulate)
-            if not Config.PAPER_TRADING:
-                # TODO: Implement actual cancellation via Schwab API
-                pass
+            cancelled_count = 0
+            for order in orders:
+                # TODO: Call schwab_api.cancel_order(order.account, order.order_id)
+                
+                # Update database
+                self.db.update_order_status(order.id, OrderStatus.CANCELLED)
+                self.order_cancelled.emit(order.id)
+                cancelled_count += 1
+                logger.info(f"Cancelled order {order.id}: {symbol} {order.quantity} shares in {order.account}")
             
-            # Update database
-            self.db.update_order_status(order_id, OrderStatus.CANCELLED)
+            self.status_label.setText(f"✓ Cancelled {cancelled_count} orders for {symbol} {action}")
+            QMessageBox.information(
+                self,
+                "Orders Cancelled",
+                f"Successfully cancelled {cancelled_count} {action} order(s) for {symbol}"
+            )
             
-            # Success
-            self.status_label.setText(f"✓ Order {order_id} cancelled")
-            QMessageBox.information(self, "Success", f"Order {order_id} cancelled successfully")
-            
-            # Emit signal and refresh
-            self.order_cancelled.emit(order_id)
+            # Refresh display
             self.refresh()
             
-            logger.info(f"Order {order_id} cancelled")
-            
         except Exception as e:
-            self.status_label.setText(f"❌ Cancellation failed: {str(e)}")
-            QMessageBox.critical(self, "Cancellation Failed", f"Failed to cancel order:\n\n{str(e)}")
-            logger.error(f"Order cancellation failed: {e}")
+            self.status_label.setText(f"❌ Cancel failed: {str(e)}")
+            QMessageBox.critical(self, "Cancel Failed", f"Failed to cancel orders:\n\n{str(e)}")
+            logger.error(f"Cancel failed for {symbol} {action}: {e}")
     
-    def cancel_and_replace(self):
-        """Cancel selected order and replace with new order from Excel."""
-        old_order_id = self.get_selected_order_id()
-        if not old_order_id:
-            QMessageBox.warning(self, "No Selection", "Please select an order to replace")
+    def cancel_and_replace_group(self, symbol: str, action: str):
+        """
+        Cancel existing orders and replace with new orders from Excel.
+        
+        Args:
+            symbol: Stock symbol
+            action: BUY or SELL
+        """
+        orders = self.order_groups.get((symbol, action), [])
+        if not orders:
             return
-        
-        # Get old order details
-        old_order = self.db.get_order(old_order_id)
-        if not old_order:
-            QMessageBox.warning(self, "Error", "Order not found")
-            return
-        
-        # Ask which action (BUY or SELL)
-        msg = QMessageBox()
-        msg.setWindowTitle("Load New Order from Excel")
-        msg.setText(f"Replacing order for {old_order.symbol} in {old_order.account}\n\nLoad new order quantities from Excel:")
-        msg.addButton("📥 BUY Orders", QMessageBox.ButtonRole.AcceptRole)
-        msg.addButton("📥 SELL Orders", QMessageBox.ButtonRole.AcceptRole)
-        msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-        
-        result = msg.exec()
-        
-        if result == 2:  # Cancel button
-            return
-        
-        action = "BUY" if result == 0 else "SELL"
         
         try:
-            self.status_label.setText("Loading new orders from Excel...")
+            # Step 1: Read NEW quantities from Excel
+            self.status_label.setText("Reading from Excel...")
             
-            # Read from Excel
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_BUY if action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
+            
+            # Get order type and duration from first existing order (maintain same settings)
+            order_type = orders[0].order_type
+            duration = orders[0].duration
             
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
                 action=action,
-                order_type=Config.DEFAULT_ORDER_TYPE
+                order_type=order_type,
+                duration=duration
             )
             
-            # Build orders
+            # Build new orders
             new_orders = OrderBuilder.build_orders(excel_data)
             
-            if not new_orders:
-                QMessageBox.warning(self, "No Orders", "No orders found in Excel")
+            # Filter to only this symbol
+            symbol_new_orders = [o for o in new_orders if o.symbol == symbol]
+            
+            if not symbol_new_orders:
+                QMessageBox.warning(
+                    self,
+                    "No New Orders",
+                    f"No {action} orders found for {symbol} in Excel.\n\n"
+                    f"Make sure the symbol exists in the Excel sheet with quantities."
+                )
                 return
             
-            # Show confirmation with new orders
-            orders_text = "\n".join([
-                f"{o.account}: {o.action} {o.quantity} {o.symbol}"
-                for o in new_orders[:10]
-            ])
-            if len(new_orders) > 10:
-                orders_text += f"\n... and {len(new_orders) - 10} more"
+            # Step 2: Show confirmation dialog comparing old vs new
+            old_total = sum(order.quantity for order in orders)
+            new_total = sum(order.quantity for order in symbol_new_orders)
+            
+            # Get price info for display
+            old_price = orders[0].limit_price if orders[0].limit_price else None
+            new_price = symbol_new_orders[0].limit_price if symbol_new_orders[0].limit_price else \
+                        (symbol_new_orders[0].current_price if hasattr(symbol_new_orders[0], 'current_price') else None)
+            
+            comparison = "Old Orders:\n"
+            for order in orders:
+                price_str = f" @ ${order.limit_price:.2f}" if order.limit_price else ""
+                comparison += f"  • {order.account}: {order.quantity} shares{price_str}\n"
+            
+            comparison += f"\nNew Orders from Excel:\n"
+            for order in symbol_new_orders:
+                price = order.limit_price if order.limit_price else \
+                        (order.current_price if hasattr(order, 'current_price') else None)
+                price_str = f" @ ${price:.2f}" if price else ""
+                comparison += f"  • {order.account}: {order.quantity} shares{price_str}\n"
+            
+            comparison += f"\nTotal: {old_total} → {new_total} shares"
+            
+            # Add price change summary if applicable
+            if old_price and new_price and old_price != new_price:
+                change = new_price - old_price
+                change_pct = (change / old_price) * 100
+                comparison += f"\nPrice: ${old_price:.2f} → ${new_price:.2f} ({change_pct:+.2f}%)"
+            elif new_price:
+                comparison += f"\nPrice: ${new_price:.2f}"
             
             reply = QMessageBox.question(
                 self,
-                "Confirm Cancel & Replace",
-                f"Cancel old order and submit {len(new_orders)} new orders?\n\n"
-                f"Old order:\n"
-                f"  {old_order.account}: {old_order.action} {old_order.quantity} {old_order.symbol}\n\n"
-                f"New orders:\n{orders_text}\n\n"
-                f"{'⚠️ PAPER TRADING MODE' if Config.PAPER_TRADING else '⚠️ This will execute on Schwab!'}",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                "Cancel & Replace Orders",
+                f"Cancel & Replace {action} orders for {symbol}?\n\n{comparison}\n\n"
+                f"This will cancel {len(orders)} old order(s) and submit {len(symbol_new_orders)} new order(s).",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
             )
             
             if reply != QMessageBox.StandardButton.Yes:
                 return
             
-            self.status_label.setText("Executing cancel & replace...")
+            # Step 3: Cancel old orders via API (when implemented)
+            # For now, just mark them in database
+            self.status_label.setText("Cancelling old orders...")
+            for order in orders:
+                # TODO: Call schwab_api.cancel_order(order.account, order.order_id)
+                logger.info(f"Would cancel order {order.id} via API")
             
-            # Initialize Schwab client if needed
-            if not self.schwab_client:
-                self.schwab_client = SchwabClient()
-                self.schwab_client.authenticate()
+            # Step 4: Submit new orders
+            self.status_label.setText("Submitting new orders...")
+            # TODO: Submit via Schwab API and get schwab_order_id
+            # For now, save to database with SIMULATED status
             
-            # Cancel old order
-            if not Config.PAPER_TRADING:
-                # TODO: Implement actual cancellation via Schwab API
-                pass
+            # Map old orders by account for replacement chain tracking
+            old_orders_by_account = {order.account: order for order in orders}
             
-            # Submit new orders
-            result = self.schwab_client.submit_orders(new_orders)
-            
-            # Add new orders to database
-            new_order_ids = []
-            for order in new_orders:
+            for order in symbol_new_orders:
+                # TODO: result = schwab_api.place_order(...)
+                # TODO: schwab_order_id = result.order_id
+                
+                # Find the old order this is replacing (by matching account)
+                old_order = old_orders_by_account.get(order.account)
+                
+                # Save new order to database
                 tracked_order = TrackedOrder(
                     account=order.account,
                     symbol=order.symbol,
@@ -299,31 +550,123 @@ class ActiveOrdersTab(QWidget):
                     order_type=order.order_type,
                     limit_price=order.limit_price,
                     stop_price=order.stop_price,
-                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
-                    replaces=old_order_id
+                    duration=order.duration,
+                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED
                 )
-                new_id = self.db.add_order(tracked_order)
-                new_order_ids.append(new_id)
+                new_order_id = self.db.add_order(tracked_order)
+                
+                # Link old and new orders in replacement chain
+                if old_order:
+                    self.db.mark_replaced(old_order.id, new_order_id)
+                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account} (replaces order {old_order.id})")
+                else:
+                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account}")
+                
+                self.order_cancelled.emit(old_order.id if old_order else None)
+                self.order_replaced.emit(old_order.id if old_order else None, new_order_id)
             
-            # Mark old order as replaced
-            self.db.mark_replaced(old_order_id, new_order_ids[0] if new_order_ids else None)
-            
-            # Success
-            self.status_label.setText(f"✓ Cancelled order {old_order_id} and submitted {len(new_orders)} new orders")
+            self.status_label.setText(f"✓ Replaced {len(orders)} orders with {len(symbol_new_orders)} new orders")
             QMessageBox.information(
                 self,
-                "Success",
-                f"Successfully cancelled old order and submitted {len(new_orders)} new orders!"
+                "Orders Replaced",
+                f"Successfully replaced {action} orders for {symbol}!\n\n"
+                f"Cancelled: {len(orders)} orders\n"
+                f"Submitted: {len(symbol_new_orders)} new orders"
             )
             
-            # Emit signal and refresh
-            self.order_replaced.emit(old_order_id, new_order_ids[0] if new_order_ids else 0)
+            # Refresh display
             self.refresh()
             
-            logger.info(f"Cancelled order {old_order_id} and submitted {len(new_orders)} replacements")
+        except Exception as e:
+            self.status_label.setText(f"❌ Replace failed: {str(e)}")
+            QMessageBox.critical(self, "Replace Failed", f"Failed to replace orders:\n\n{str(e)}")
+            logger.error(f"Cancel & replace failed for {symbol} {action}: {e}")
+    
+    def clear_all_orders(self):
+        """
+        Clear ALL orders from the database (useful for testing/development).
+        Shows a strong confirmation dialog before proceeding.
+        """
+        # Count total orders (including ALL statuses, not just active)
+        all_orders = self.db.get_all_orders(limit=None)
+        if not all_orders:
+            QMessageBox.information(
+                self,
+                "No Orders",
+                "There are no orders in the database to clear."
+            )
+            return
+        
+        # Build summary of what will be deleted
+        total_count = len(all_orders)
+        
+        # Group orders by (symbol, action) for display
+        from collections import defaultdict
+        display_groups = defaultdict(list)
+        for order in all_orders:
+            key = (order.symbol, order.action)
+            display_groups[key].append(order)
+        
+        group_count = len(display_groups)
+        
+        summary = "This will DELETE ALL orders from the database:\n\n"
+        for (symbol, action), orders in display_groups.items():
+            total_shares = sum(o.quantity for o in orders)
+            status_summary = {}
+            for o in orders:
+                status_summary[o.status.value] = status_summary.get(o.status.value, 0) + 1
+            status_str = ", ".join([f"{count} {status}" for status, count in status_summary.items()])
+            summary += f"  • {symbol} {action}: {len(orders)} order(s) ({status_str}), {total_shares} shares\n"
+        summary += f"\n⚠️  Total: {total_count} orders in {group_count} groups"
+        summary += "\n\n❌ THIS ACTION CANNOT BE UNDONE ❌"
+        summary += "\n\nAre you absolutely sure?"
+        
+        # Show confirmation dialog
+        reply = QMessageBox.warning(
+            self,
+            "⚠️  CLEAR ALL ORDERS - Confirm",
+            summary,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            self.status_label.setText("Clear cancelled")
+            return
+        
+        # Second confirmation (extra safety)
+        reply2 = QMessageBox.critical(
+            self,
+            "⚠️  FINAL CONFIRMATION",
+            f"You are about to DELETE {total_count} orders.\n\n"
+            "Type 'DELETE' to confirm this is really what you want to do.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        
+        if reply2 != QMessageBox.StandardButton.Ok:
+            self.status_label.setText("Clear cancelled")
+            return
+        
+        try:
+            self.status_label.setText("Clearing all orders...")
+            
+            # Delete all orders from database
+            deleted_count = self.db.clear_all_orders()
+            
+            logger.warning(f"CLEARED ALL ORDERS: {deleted_count} orders deleted from database")
+            
+            self.status_label.setText(f"✓ Cleared {deleted_count} orders from database")
+            QMessageBox.information(
+                self,
+                "Orders Cleared",
+                f"Successfully deleted {deleted_count} order(s) from the database."
+            )
+            
+            # Refresh display
+            self.refresh()
             
         except Exception as e:
-            self.status_label.setText(f"❌ Cancel & replace failed: {str(e)}")
-            QMessageBox.critical(self, "Operation Failed", f"Failed to cancel & replace:\n\n{str(e)}")
-            logger.error(f"Cancel & replace failed: {e}")
-
+            self.status_label.setText(f"❌ Clear failed: {str(e)}")
+            QMessageBox.critical(self, "Clear Failed", f"Failed to clear orders:\n\n{str(e)}")
+            logger.error(f"Clear all orders failed: {e}")

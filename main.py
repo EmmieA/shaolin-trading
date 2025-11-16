@@ -2,6 +2,7 @@
 Main entry point for PyQt6 Shaolin Trading application.
 """
 import sys
+from pathlib import Path
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFont
 from loguru import logger
@@ -9,6 +10,21 @@ from qt_material import apply_stylesheet
 
 from config import Config
 from src.gui_pyqt.main_window import MainWindow
+
+# Configure loguru to write to files
+logs_dir = Path("logs")
+logs_dir.mkdir(exist_ok=True)
+
+# Remove default handler and add file handler
+logger.remove()  # Remove default stderr handler
+logger.add(sys.stderr, level="INFO")  # Re-add stderr for console output
+logger.add(
+    logs_dir / "shaolin_trading_{time:YYYY-MM-DD}.log",
+    rotation="00:00",  # New file each day at midnight
+    retention="30 days",  # Keep logs for 30 days
+    level="DEBUG",  # Log everything to file
+    format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}"
+)
 
 
 def apply_custom_styles(app: QApplication):

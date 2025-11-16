@@ -29,8 +29,8 @@ class Config:
     # Default order type when not specified in Excel
     DEFAULT_ORDER_TYPE = os.getenv("DEFAULT_ORDER_TYPE", "MARKET")
 
-    # Default order timing when not specified in Excel
-    DEFAULT_ORDER_TIMING = os.getenv("DEFAULT_ORDER_TIMING", "GTC")
+    # Default order duration when not specified in Excel
+    DEFAULT_ORDER_DURATION = os.getenv("DEFAULT_ORDER_DURATION", "GTC")
     
     # Cell ranges for reading order data
     # Format: "A2:A10" for account names, "B2:B10" for symbols, etc.

@@ -10,16 +10,37 @@ Excel → Python reads data → Shows confirmation dialog → Submits to Schwab 
 
 ## Before First Use
 
-1. **Install Python packages:**
+1. **Create and activate virtual environment:**
+   ```bash
+   # Create virtual environment (one time only)
+   python -m venv venv
+   
+   # Activate virtual environment
+   # For Git Bash (Windows):
+   source venv/Scripts/activate
+   
+   # For CMD (Windows):
+   venv\Scripts\activate.bat
+   
+   # For PowerShell (Windows):
+   venv\Scripts\Activate.ps1
+   
+   # For Linux/Mac:
+   source venv/bin/activate
+   ```
+   
+   💡 You'll see `(venv)` appear in your terminal when activated.
+
+2. **Install Python packages:**
    ```bash
    pip install -r requirements.txt
    ```
 
-2. **Create `.env` configuration file:**
+3. **Create `.env` configuration file:**
    - Copy `.env.example` to `.env`
    - Edit with your settings (Excel path, cell ranges, etc.)
 
-3. **Set up Schwab API:**
+4. **Set up Schwab API:**
    - Choose an unofficial API library (schwab-py recommended)
    - Get credentials and authenticate
    - Update `src/schwab_client.py` with actual implementation
@@ -118,4 +139,24 @@ To add a button in Excel that runs this script:
 3. Link it to a macro that runs `main.py`
 
 We can help implement this once the core functionality is working.
+
+## Quick Reference - Common Commands
+
+```bash
+# Activate virtual environment (do this every time you open a new terminal)
+source venv/Scripts/activate
+
+# Run the application
+python main.py
+
+# Deactivate virtual environment when done
+deactivate
+
+# View database orders (if you create view_orders.py)
+python view_orders.py
+
+# Clear all test orders (use the "Clear All Orders" button in the app)
+```
+
+**💡 Pro Tip**: You need to activate the virtual environment **every time** you open a new terminal window!
 

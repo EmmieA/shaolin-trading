@@ -32,6 +32,7 @@ class TrackedOrder:
         order_type: str = "MARKET",
         limit_price: Optional[float] = None,
         stop_price: Optional[float] = None,
+        duration: str = "DAY",
         status: OrderStatus = OrderStatus.PENDING,
         submitted_at: Optional[datetime] = None,
         filled_at: Optional[datetime] = None,
@@ -50,6 +51,7 @@ class TrackedOrder:
         self.order_type = order_type
         self.limit_price = limit_price
         self.stop_price = stop_price
+        self.duration = duration
         self.status = status
         self.submitted_at = submitted_at or datetime.now()
         self.filled_at = filled_at
@@ -71,6 +73,7 @@ class TrackedOrder:
             'order_type': self.order_type,
             'limit_price': self.limit_price,
             'stop_price': self.stop_price,
+            'duration': self.duration,
             'status': self.status.value if isinstance(self.status, OrderStatus) else self.status,
             'submitted_at': self.submitted_at.isoformat() if self.submitted_at else None,
             'filled_at': self.filled_at.isoformat() if self.filled_at else None,
@@ -94,6 +97,7 @@ class TrackedOrder:
             order_type=data.get('order_type', 'MARKET'),
             limit_price=data.get('limit_price'),
             stop_price=data.get('stop_price'),
+            duration=data.get('duration', 'DAY'),
             status=OrderStatus(data.get('status', 'PENDING')),
             submitted_at=datetime.fromisoformat(data['submitted_at']) if data.get('submitted_at') else None,
             filled_at=datetime.fromisoformat(data['filled_at']) if data.get('filled_at') else None,

@@ -100,7 +100,7 @@ class OrdersTab(QWidget):
         # Add spacing below button row using spacing system
         add_vertical_spacer(layout, "lg")  # 24px space
 
-        # Order type and timing selection (on same row)
+        # Order type and duration selection (on same row)
         order_instructions_layout = QHBoxLayout()
         
         # Order Type dropdown
@@ -109,7 +109,7 @@ class OrdersTab(QWidget):
         order_instructions_layout.addWidget(order_type_label)
         
         self.order_type_combo = QComboBox()
-        self.order_type_combo.addItems(['MARKET', 'LIMIT'])
+        self.order_type_combo.addItems(['MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT', 'TRAILSTOP', 'TRAILSTOPLIMIT', 'MOC', 'LOC'])
         self.order_type_combo.setCurrentText(Config.DEFAULT_ORDER_TYPE)
         self.order_type_combo.setMinimumWidth(150)
         order_instructions_layout.addWidget(self.order_type_combo)
@@ -117,16 +117,16 @@ class OrdersTab(QWidget):
         # Space between the two dropdowns
         order_instructions_layout.addSpacing(32)  # 32px gap
         
-        # Timing dropdown
-        timing_label = QLabel("Timing:")
-        timing_label.setStyleSheet("font-weight: bold;")
-        order_instructions_layout.addWidget(timing_label)
+        # Duration dropdown
+        duration_label = QLabel("Duration:")
+        duration_label.setStyleSheet("font-weight: bold;")
+        order_instructions_layout.addWidget(duration_label)
         
-        self.timing_combo = QComboBox()
-        self.timing_combo.addItems(['DAY', 'GTC', 'GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO', 'AM', 'PM'])
-        self.timing_combo.setCurrentText(Config.DEFAULT_ORDER_TIMING)
-        self.timing_combo.setMinimumWidth(150)
-        order_instructions_layout.addWidget(self.timing_combo)
+        self.duration_combo = QComboBox()
+        self.duration_combo.addItems(['DAY', 'GTC', 'GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO', 'AM', 'PM'])
+        self.duration_combo.setCurrentText(Config.DEFAULT_ORDER_DURATION)
+        self.duration_combo.setMinimumWidth(150)
+        order_instructions_layout.addWidget(self.duration_combo)
         
         # Push everything to the left
         order_instructions_layout.addStretch()
@@ -214,8 +214,9 @@ class OrdersTab(QWidget):
         try:
             self.status_label.setText(f"Loading {action} orders from Excel...")
             
-            # Get selected order type
+            # Get selected order type and duration (for building orders from Excel)
             order_type = self.order_type_combo.currentText()
+            duration = self.duration_combo.currentText()
             
             # Read from Excel
             reader = ExcelMatrixReader()
@@ -224,7 +225,8 @@ class OrdersTab(QWidget):
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
                 action=action,
-                order_type=order_type
+                order_type=order_type,
+                duration=duration
             )
             
             # Build orders
@@ -280,8 +282,9 @@ class OrdersTab(QWidget):
             
             logger.info(f"Saved {len(enabled_symbols)} enabled symbols from {len(all_current_symbols)} total")
             
-            # Get selected order type
+            # Get selected order type and duration
             order_type = self.order_type_combo.currentText()
+            duration = self.duration_combo.currentText()
             
             # Re-read from Excel (create fresh reader each time)
             self.status_label.setText("Reading Excel file...")
@@ -293,7 +296,8 @@ class OrdersTab(QWidget):
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
                 action=self.current_action,
-                order_type=order_type
+                order_type=order_type,
+                duration=duration
             )
             
             logger.info(f"Read {len(excel_data.get('accounts', []))} raw orders from Excel")
@@ -587,6 +591,32 @@ class OrdersTab(QWidget):
             QMessageBox.warning(self, "No Orders", "No orders to submit")
             return
         
+        # Get current selections from combo boxes (at submit time, not load time!)
+        current_order_type = self.order_type_combo.currentText()
+        current_duration = self.duration_combo.currentText()
+        logger.info(f"Applying current selections: order_type='{current_order_type}', duration='{current_duration}'")
+        print(f"DEBUG: At submit time - order_type='{current_order_type}', duration='{current_duration}'")
+        
+        # Update all orders with current combo box selections
+        for order in orders_to_submit:
+            order.order_type = current_order_type
+            order.duration = current_duration
+            
+            # For LIMIT orders, ensure limit_price is set (should be from Excel "Buy At" price)
+            if current_order_type == "LIMIT" and not order.limit_price:
+                logger.warning(f"LIMIT order for {order.symbol} has no limit_price! Using current_price if available.")
+                if hasattr(order, 'current_price') and order.current_price:
+                    order.limit_price = order.current_price
+                else:
+                    logger.error(f"Cannot submit LIMIT order for {order.symbol} - no price available!")
+                    QMessageBox.critical(
+                        self,
+                        "Missing Price",
+                        f"Cannot submit LIMIT order for {order.symbol} - no price available.\n\n"
+                        "Please ensure the 'Buy At' price is in the Excel sheet."
+                    )
+                    return
+        
         # Show summary
         symbol_list = ", ".join(sorted(enabled_symbols))
         
@@ -617,6 +647,7 @@ class OrdersTab(QWidget):
             
             # Save to database
             for order in orders_to_submit:
+                logger.info(f"Saving order to database: {order.symbol} - order_type='{order.order_type}', duration='{order.duration}'")
                 tracked_order = TrackedOrder(
                     account=order.account,
                     symbol=order.symbol,
@@ -625,6 +656,7 @@ class OrdersTab(QWidget):
                     order_type=order.order_type,
                     limit_price=order.limit_price,
                     stop_price=order.stop_price,
+                    duration=order.duration,
                     status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED
                 )
                 self.db.add_order(tracked_order)
