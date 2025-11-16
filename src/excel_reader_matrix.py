@@ -286,6 +286,7 @@ class ExcelMatrixReader:
                 prices.append(current_price)  # Add price (may be None)
         
         # For LIMIT orders, use current price as limit price
+        # For STOP orders, use current price as stop price
         limit_prices = []
         stop_prices = []
         durations = []
@@ -297,8 +298,11 @@ class ExcelMatrixReader:
             else:
                 limit_prices.append(None)
             
-            # Stop prices are typically set separately (not implemented yet)
-            stop_prices.append(None)
+            # Use current price (Buy At) as stop price for STOP/STOP_LIMIT orders
+            if ot in ['STOP', 'STOP_LIMIT', 'TRAILSTOP']:
+                stop_prices.append(prices[i])
+            else:
+                stop_prices.append(None)
             
             # Use the duration passed in (DAY, GTC, etc.)
             durations.append(duration)
