@@ -126,7 +126,7 @@ def main():
         
         # Apply Material Design theme
         # Options: dark_teal, dark_blue, dark_purple, light_blue, light_cyan, etc.
-        apply_stylesheet(app, theme='dark_cyan.xml')
+        apply_stylesheet(app, theme='dark_purple.xml')
         
         # Apply custom styling (fonts, corners, spacing, etc.)
         apply_custom_styles(app)

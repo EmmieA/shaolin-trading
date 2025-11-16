@@ -5,7 +5,7 @@ This is the PyQt6 equivalent of React components -
 reusable widgets with encapsulated styling and behavior.
 """
 from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSize
 import qtawesome as qta
 
 
@@ -54,7 +54,8 @@ class ChipButton(QPushButton):
         buy_btn = ChipButton(
             text="Load BUY Orders",
             icon="fa5s.dollar-sign",
-            color="#4CAF50"  # Material Green
+            color="#4CAF50",  # Material Green
+            icon_size=18  # Optional: custom icon size in pixels
         )
         buy_btn.clicked.connect(lambda: do_something())
     
@@ -66,20 +67,26 @@ class ChipButton(QPushButton):
         Purple (Primary): #9C27B0
     """
     
-    def __init__(self, text: str, icon: str = None, color: str = "#2196F3", parent=None):
+    def __init__(self, text: str, icon: str = None, color: str = "#2196F3", 
+                 icon_size: int = None, parent=None):
         """
         Create a chip-style button.
         
         Args:
             text: Button text
-            icon: QtAwesome icon name (e.g., 'fa5s.check', 'fa5s.times')
+            icon: QtAwesome icon name (e.g., 'fa5s.check', 'mdi.refresh')
             color: Hex color for the chip theme (default: Material Blue)
+            icon_size: Icon size in pixels (default: 16)
             parent: Parent widget
         """
         # Set up button with icon if provided
         if icon:
             icon_obj = qta.icon(icon, color=color)
             super().__init__(icon_obj, f" {text}", parent)
+            
+            # Set custom icon size if provided
+            if icon_size:
+                self.setIconSize(QSize(icon_size, icon_size))
         else:
             super().__init__(text, parent)
         

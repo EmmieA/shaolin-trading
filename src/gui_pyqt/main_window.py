@@ -5,9 +5,11 @@ from PyQt6.QtWidgets import (
     QMainWindow, QTabWidget, QWidget, QVBoxLayout,
     QStatusBar, QMenuBar, QMessageBox
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QAction, QIcon
 from loguru import logger
+
+import qtawesome as qta
 
 from src.gui_pyqt.orders_tab import OrdersTab
 from src.gui_pyqt.active_orders_tab import ActiveOrdersTab
@@ -44,6 +46,7 @@ class MainWindow(QMainWindow):
         
         # Create tab widget
         self.tabs = QTabWidget()
+        self.tabs.setIconSize(QSize(24, 24))  # Set icon size (width, height) in pixels
         layout.addWidget(self.tabs)
         
         # Create tabs
@@ -53,10 +56,14 @@ class MainWindow(QMainWindow):
         self.settings_tab = SettingsTab()
         
         # Add tabs
-        self.tabs.addTab(self.orders_tab, "📋 Submit Orders")
-        self.tabs.addTab(self.active_orders_tab, "🔄 Active Orders")
-        self.tabs.addTab(self.history_tab, "📊 History")
-        self.tabs.addTab(self.settings_tab, "⚙️ Settings")
+        self.tabs.addTab(self.orders_tab, "Submit Orders")
+        self.tabs.setTabIcon(0, qta.icon('mdi6.bank-plus', color='white'))
+        self.tabs.addTab(self.active_orders_tab, "Active Orders")
+        self.tabs.setTabIcon(1, qta.icon('mdi6.radioactive', color='white'))
+        self.tabs.addTab(self.history_tab, "History")
+        self.tabs.setTabIcon(2, qta.icon('mdi6.archive-clock-outline', color='white'))
+        self.tabs.addTab(self.settings_tab, "Settings")
+        self.tabs.setTabIcon(3, qta.icon('mdi6.cog', color='white'))
         
         # Create menu bar
         self.create_menu_bar()

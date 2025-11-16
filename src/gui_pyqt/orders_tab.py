@@ -58,8 +58,9 @@ class OrdersTab(QWidget):
         # Load BUY chip
         self.load_buy_btn = ChipButton(
             text="Load Buy Orders",
-            icon="fa5s.dollar-sign",
-            color="#56CB5A"
+            icon="mdi6.book-open-variant",
+            color="#56CB5A",
+            icon_size=24
         )
         self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
         button_layout.addWidget(self.load_buy_btn)
@@ -70,9 +71,9 @@ class OrdersTab(QWidget):
         # Load SELL chip
         self.load_sell_btn = ChipButton(
             text="Load Sell Orders",
-            icon="fa5s.sign-out-alt",
-            # color="#F44336"  # Material Red
-            color="#F42F21"
+            icon="mdi6.run-fast",
+            color="#F42F21",
+            icon_size=24
         )
         self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
         button_layout.addWidget(self.load_sell_btn)
@@ -83,8 +84,9 @@ class OrdersTab(QWidget):
         # Refresh chip
         self.refresh_btn = ChipButton(
             text="Refresh",
-            icon="fa5s.sync",
-            color="#2196F3"  # Material Blue
+            icon="mdi6.microsoft-excel",
+            color="#2196F3",
+            icon_size=24
         )
         self.refresh_btn.clicked.connect(self.refresh_from_excel)
         self.refresh_btn.setEnabled(False)

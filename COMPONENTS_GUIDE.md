@@ -60,8 +60,9 @@ from src.gui_pyqt.components import ChipButton
 # Create a chip button with custom color and icon
 buy_btn = ChipButton(
     text="Load BUY Orders",
-    icon="fa5s.dollar-sign",    # QtAwesome icon
-    color="#4CAF50"             # Material Green
+    icon="fa5s.dollar-sign",    # QtAwesome icon (or mdi.currency-usd)
+    color="#4CAF50",            # Material Green
+    icon_size=18                # Optional: custom icon size in pixels (default: 16)
 )
 buy_btn.clicked.connect(lambda: do_something())
 
@@ -74,6 +75,14 @@ buy_btn.clicked.connect(lambda: do_something())
 
 # Without icon
 simple_chip = ChipButton(text="Simple Chip", color="#2196F3")
+
+# With larger icon
+large_icon_chip = ChipButton(
+    text="Big Icon",
+    icon="mdi.check-circle",
+    color="#4CAF50",
+    icon_size=24  # Larger icon
+)
 
 # Disabled state
 chip.setEnabled(False)  # Automatically styled as gray
