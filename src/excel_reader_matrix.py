@@ -73,6 +73,13 @@ class ExcelMatrixReader:
             logger.debug(f"Reading symbols from: {symbols_range}")
             symbols = self._read_range(sheet, symbols_range)
             
+            # Read current prices column (optional, from RTD)
+            current_prices = []
+            if Config.CELL_CURRENT_PRICE:
+                prices_range = Config.CELL_CURRENT_PRICE  # e.g., "D2:D50"
+                logger.debug(f"Reading current prices from: {prices_range}")
+                current_prices = self._read_range(sheet, prices_range)
+            
             # Read quantities matrix (starting from B2)
             quantities_range = Config.CELL_QUANTITIES  # e.g., "B2:Z50"
             logger.debug(f"Reading quantities from: {quantities_range}")
@@ -84,6 +91,7 @@ class ExcelMatrixReader:
                 account_names,
                 symbols,
                 quantities_matrix,
+                current_prices,
                 action,
                 order_type
             )
@@ -194,6 +202,7 @@ class ExcelMatrixReader:
                          account_names: List[str],
                          symbols: List[str],
                          quantities_matrix: List[List[Any]],
+                         current_prices: List[str],
                          action: str,
                          order_type: str) -> Dict[str, List[Any]]:
         """
@@ -203,6 +212,7 @@ class ExcelMatrixReader:
             account_names: List of account names from header row
             symbols: List of stock symbols from first column
             quantities_matrix: 2D array of quantities
+            current_prices: List of current prices (from RTD, parallel to symbols)
             action: BUY or SELL
             order_type: Order type
         
@@ -214,6 +224,7 @@ class ExcelMatrixReader:
         quantities = []
         actions = []
         order_types = []
+        prices = []
         
         # Iterate through matrix
         for row_idx, symbol in enumerate(symbols):
@@ -226,6 +237,16 @@ class ExcelMatrixReader:
                 continue
             
             row_quantities = quantities_matrix[row_idx]
+            
+            # Get current price for this symbol (if available)
+            current_price = None
+            if current_prices and row_idx < len(current_prices):
+                price_val = current_prices[row_idx]
+                if price_val and not self._is_error_value(price_val):
+                    try:
+                        current_price = float(price_val)
+                    except (ValueError, TypeError):
+                        logger.warning(f"Invalid price for {symbol}: {price_val}")
             
             for col_idx, account in enumerate(account_names):
                 # Skip blank account columns
@@ -257,13 +278,15 @@ class ExcelMatrixReader:
                 quantities.append(qty_int)
                 actions.append(action)
                 order_types.append(order_type)
+                prices.append(current_price)  # Add price (may be None)
         
         return {
             'accounts': accounts,
             'symbols': order_symbols,
             'quantities': quantities,
             'actions': actions,
-            'order_types': order_types
+            'order_types': order_types,
+            'current_prices': prices
         }
     
     def _is_error_value(self, value: Any) -> bool:
@@ -319,6 +342,11 @@ class ExcelMatrixReader:
             # Read symbols
             symbols = self._read_range_openpyxl(sheet, Config.CELL_SYMBOLS)
             
+            # Read current prices (optional, from RTD)
+            current_prices = []
+            if Config.CELL_CURRENT_PRICE:
+                current_prices = self._read_range_openpyxl(sheet, Config.CELL_CURRENT_PRICE)
+            
             # Read quantities matrix
             quantities_matrix = self._read_matrix_openpyxl(sheet, Config.CELL_QUANTITIES)
             
@@ -329,6 +357,7 @@ class ExcelMatrixReader:
                 account_names,
                 symbols,
                 quantities_matrix,
+                current_prices,
                 action,
                 order_type
             )

@@ -37,11 +37,6 @@ class Config:
     CELL_ACCOUNTS = os.getenv("CELL_ACCOUNTS", "")
     CELL_SYMBOLS = os.getenv("CELL_SYMBOLS", "")
     CELL_QUANTITIES = os.getenv("CELL_QUANTITIES", "")
-    CELL_ACTION = os.getenv("CELL_ACTION", "")  # BUY or SELL
-    CELL_ORDER_TYPE = os.getenv("CELL_ORDER_TYPE", "")  # MARKET, LIMIT, STOP, STOP_LIMIT
-    CELL_LIMIT_PRICE = os.getenv("CELL_LIMIT_PRICE", "")  # Optional: for LIMIT orders
-    CELL_STOP_PRICE = os.getenv("CELL_STOP_PRICE", "")  # Optional: for STOP orders
-    CELL_DURATION = os.getenv("CELL_DURATION", "")  # Optional: DAY, GTC, etc.
     CELL_CURRENT_PRICE = os.getenv("CELL_CURRENT_PRICE", "")  # Optional: from RTD
     
     # Logging
