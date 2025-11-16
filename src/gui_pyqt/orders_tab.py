@@ -121,9 +121,11 @@ class OrdersTab(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         
-        # Make row numbers wider and more readable
-        self.table.verticalHeader().setDefaultSectionSize(40)  # Row height
-        self.table.verticalHeader().setMinimumWidth(50)  # Row number column width
+        # Hide row numbers (vertical header)
+        self.table.verticalHeader().setVisible(False)
+        
+        # Set row height
+        self.table.verticalHeader().setDefaultSectionSize(40)
         
         # Center-align headers
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -344,12 +346,12 @@ class OrdersTab(QWidget):
         headers = ['  Include  ', '  Symbol  ', '  Action  '] + [f'  {name}  ' for name in self.account_names]
         self.table.setHorizontalHeaderLabels(headers)
         
-        # Populate rows
-        for row, (symbol, data) in enumerate(sorted(self.symbol_data.items())):
+        # Populate rows (preserve Excel order - no sorting)
+        for row, (symbol, data) in enumerate(self.symbol_data.items()):
             # Include checkbox (traditional centered checkbox)
             checkbox_item = QTableWidgetItem()
             checkbox_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            checkbox_item.setCheckState(Qt.CheckState.Checked)
+            checkbox_item.setCheckState(Qt.CheckState.Unchecked)
             self.table.setItem(row, 0, checkbox_item)
             
             # Symbol (bold)
