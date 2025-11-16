@@ -3,7 +3,7 @@ Orders submission tab - load from Excel and submit to Schwab.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox, QCheckBox
+    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from loguru import logger
@@ -204,11 +204,9 @@ class OrdersTab(QWidget):
             for row in range(self.table.rowCount()):
                 symbol = self.table.item(row, 1).text()
                 all_current_symbols.add(symbol)
-                checkbox_widget = self.table.cellWidget(row, 0)
-                if checkbox_widget:
-                    checkbox = checkbox_widget.findChild(QCheckBox)
-                    if checkbox and checkbox.isChecked():
-                        enabled_symbols.add(symbol)
+                checkbox_item = self.table.item(row, 0)
+                if checkbox_item and checkbox_item.checkState() == Qt.CheckState.Checked:
+                    enabled_symbols.add(symbol)
             
             logger.info(f"Saved {len(enabled_symbols)} enabled symbols from {len(all_current_symbols)} total")
             
@@ -271,16 +269,15 @@ class OrdersTab(QWidget):
             
             for row in range(self.table.rowCount()):
                 symbol = self.table.item(row, 1).text()
-                checkbox_widget = self.table.cellWidget(row, 0)
-                if checkbox_widget:
-                    checkbox = checkbox_widget.findChild(QCheckBox)
-                    if checkbox:
-                        # If symbol existed before, use its previous state
-                        # If symbol is new, default to enabled
-                        if symbol in all_current_symbols:
-                            checkbox.setChecked(symbol in enabled_symbols)
-                        else:
-                            checkbox.setChecked(True)  # New symbol, enable by default
+                checkbox_item = self.table.item(row, 0)
+                if checkbox_item:
+                    # If symbol existed before, use its previous state
+                    # If symbol is new, default to enabled
+                    if symbol in all_current_symbols:
+                        state = Qt.CheckState.Checked if symbol in enabled_symbols else Qt.CheckState.Unchecked
+                        checkbox_item.setCheckState(state)
+                    else:
+                        checkbox_item.setCheckState(Qt.CheckState.Checked)  # New symbol, enable by default
             
             # Log changes
             if symbols_removed:
@@ -349,15 +346,11 @@ class OrdersTab(QWidget):
         
         # Populate rows
         for row, (symbol, data) in enumerate(sorted(self.symbol_data.items())):
-            # Include checkbox
-            checkbox = QCheckBox()
-            checkbox.setChecked(True)
-            checkbox_widget = QWidget()
-            checkbox_layout = QHBoxLayout(checkbox_widget)
-            checkbox_layout.addWidget(checkbox)
-            checkbox_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            checkbox_layout.setContentsMargins(0, 0, 0, 0)
-            self.table.setCellWidget(row, 0, checkbox_widget)
+            # Include checkbox (traditional centered checkbox)
+            checkbox_item = QTableWidgetItem()
+            checkbox_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            checkbox_item.setCheckState(Qt.CheckState.Checked)
+            self.table.setItem(row, 0, checkbox_item)
             
             # Symbol (bold)
             symbol_item = QTableWidgetItem(symbol)
@@ -411,9 +404,8 @@ class OrdersTab(QWidget):
         # Get only enabled symbols
         enabled_symbols = set()
         for row in range(self.table.rowCount()):
-            checkbox_widget = self.table.cellWidget(row, 0)
-            checkbox = checkbox_widget.findChild(QCheckBox)
-            if checkbox and checkbox.isChecked():
+            checkbox_item = self.table.item(row, 0)
+            if checkbox_item and checkbox_item.checkState() == Qt.CheckState.Checked:
                 symbol = self.table.item(row, 1).text()
                 enabled_symbols.add(symbol)
         
