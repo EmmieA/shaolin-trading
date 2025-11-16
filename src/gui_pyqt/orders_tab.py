@@ -338,13 +338,13 @@ class OrdersTab(QWidget):
         num_symbols = len(self.symbol_data)
         num_accounts = len(self.account_names)
         
-        # Columns: Include checkbox | Symbol | BUY AT | Action | Account1 | Account2 | ...
+        # Columns: Include checkbox | Symbol | BUY AT | Account1 | Account2 | ... | Action
         num_columns = 4 + num_accounts
         self.table.setRowCount(num_symbols)
         self.table.setColumnCount(num_columns)
         
         # Set headers with extra spacing
-        headers = ['  Include  ', '  Symbol  ', '  Buy At  ', '  Action  '] + [f'  {name}  ' for name in self.account_names]
+        headers = ['  Include  ', '  Symbol  ', '  Buy At  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ']
         self.table.setHorizontalHeaderLabels(headers)
         
         # Populate rows (preserve Excel order - no sorting)
@@ -376,18 +376,22 @@ class OrdersTab(QWidget):
                 price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 2, price_item)
             
-            # Action
-            self.table.setItem(row, 3, QTableWidgetItem(data['action']))
-            
-            # Quantities for each account
+            # Quantities for each account (right-aligned)
             for col_idx, account in enumerate(self.account_names):
                 qty = data['accounts'].get(account, 0)
                 if qty > 0:
-                    self.table.setItem(row, 4 + col_idx, QTableWidgetItem(str(qty)))
+                    qty_item = QTableWidgetItem(str(qty))
+                    qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.table.setItem(row, 3 + col_idx, qty_item)
                 else:
                     item = QTableWidgetItem("-")
                     item.setForeground(Qt.GlobalColor.gray)
-                    self.table.setItem(row, 4 + col_idx, item)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.table.setItem(row, 3 + col_idx, item)
+            
+            # Action (last column)
+            action_col = 3 + num_accounts
+            self.table.setItem(row, action_col, QTableWidgetItem(data['action']))
         
         # Resize columns to fit content (important after font size changes!)
         self.table.resizeColumnsToContents()
@@ -398,18 +402,19 @@ class OrdersTab(QWidget):
             self.table.setColumnWidth(col, current_width + 40)  # Add 40px padding
         
         # Ensure minimum widths for readability
+        action_col = 3 + num_accounts
         min_widths = {
             0: 100,  # Include checkbox column
             1: 120,  # Symbol column
-            2: 100,  # BUY AT price column
-            3: 100,  # Action column
+            2: 100,  # Buy At price column
+            action_col: 100,  # Action column (last)
         }
         for col, min_width in min_widths.items():
             if self.table.columnWidth(col) < min_width:
                 self.table.setColumnWidth(col, min_width)
         
         # Account columns get minimum width too
-        for col in range(4, self.table.columnCount()):
+        for col in range(3, action_col):
             if self.table.columnWidth(col) < 90:
                 self.table.setColumnWidth(col, 90)
     
