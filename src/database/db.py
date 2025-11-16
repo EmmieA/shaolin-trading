@@ -1,0 +1,251 @@
+"""
+SQLite database operations for order tracking.
+"""
+import sqlite3
+from pathlib import Path
+from typing import List, Optional
+from datetime import datetime
+from loguru import logger
+
+from src.database.models import TrackedOrder, OrderStatus
+
+
+class OrderDatabase:
+    """Manages order persistence in SQLite."""
+    
+    def __init__(self, db_path: str = "data/orders.db"):
+        """
+        Initialize database connection.
+        
+        Args:
+            db_path: Path to SQLite database file
+        """
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(exist_ok=True)
+        self.conn = None
+        self._initialize_db()
+    
+    def _initialize_db(self):
+        """Create tables if they don't exist."""
+        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn.row_factory = sqlite3.Row
+        
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                schwab_order_id TEXT,
+                account TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                quantity INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                order_type TEXT NOT NULL,
+                limit_price REAL,
+                stop_price REAL,
+                status TEXT NOT NULL,
+                submitted_at TEXT NOT NULL,
+                filled_at TEXT,
+                filled_quantity INTEGER DEFAULT 0,
+                filled_price REAL,
+                notes TEXT,
+                replaced_by INTEGER,
+                replaces INTEGER,
+                FOREIGN KEY (replaced_by) REFERENCES orders(id),
+                FOREIGN KEY (replaces) REFERENCES orders(id)
+            )
+        ''')
+        
+        # Index for faster queries
+        cursor.execute('''
+            CREATE INDEX IF NOT EXISTS idx_status ON orders(status)
+        ''')
+        cursor.execute('''
+            CREATE INDEX IF NOT EXISTS idx_symbol ON orders(symbol)
+        ''')
+        cursor.execute('''
+            CREATE INDEX IF NOT EXISTS idx_submitted ON orders(submitted_at)
+        ''')
+        
+        self.conn.commit()
+        logger.info(f"Database initialized: {self.db_path}")
+    
+    def add_order(self, order: TrackedOrder) -> int:
+        """
+        Add a new order to the database.
+        
+        Args:
+            order: TrackedOrder object
+        
+        Returns:
+            ID of inserted order
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT INTO orders (
+                schwab_order_id, account, symbol, quantity, action, order_type,
+                limit_price, stop_price, status, submitted_at, filled_at,
+                filled_quantity, filled_price, notes, replaced_by, replaces
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            order.schwab_order_id,
+            order.account,
+            order.symbol,
+            order.quantity,
+            order.action,
+            order.order_type,
+            order.limit_price,
+            order.stop_price,
+            order.status.value if isinstance(order.status, OrderStatus) else order.status,
+            order.submitted_at.isoformat() if order.submitted_at else datetime.now().isoformat(),
+            order.filled_at.isoformat() if order.filled_at else None,
+            order.filled_quantity,
+            order.filled_price,
+            order.notes,
+            order.replaced_by,
+            order.replaces
+        ))
+        
+        self.conn.commit()
+        order_id = cursor.lastrowid
+        logger.info(f"Order added to database: ID={order_id}, {order.action} {order.quantity} {order.symbol}")
+        return order_id
+    
+    def get_order(self, order_id: int) -> Optional[TrackedOrder]:
+        """
+        Get order by ID.
+        
+        Args:
+            order_id: Order ID
+        
+        Returns:
+            TrackedOrder or None
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('SELECT * FROM orders WHERE id = ?', (order_id,))
+        row = cursor.fetchone()
+        
+        if row:
+            return self._row_to_order(row)
+        return None
+    
+    def get_active_orders(self) -> List[TrackedOrder]:
+        """
+        Get all active orders (PENDING, SUBMITTED, PARTIALLY_FILLED).
+        
+        Returns:
+            List of TrackedOrder objects
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT * FROM orders 
+            WHERE status IN ('PENDING', 'SUBMITTED', 'PARTIALLY_FILLED')
+            ORDER BY submitted_at DESC
+        ''')
+        
+        return [self._row_to_order(row) for row in cursor.fetchall()]
+    
+    def get_all_orders(self, limit: int = 100) -> List[TrackedOrder]:
+        """
+        Get all orders, most recent first.
+        
+        Args:
+            limit: Maximum number of orders to return
+        
+        Returns:
+            List of TrackedOrder objects
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT * FROM orders 
+            ORDER BY submitted_at DESC
+            LIMIT ?
+        ''', (limit,))
+        
+        return [self._row_to_order(row) for row in cursor.fetchall()]
+    
+    def update_order_status(self, order_id: int, status: OrderStatus, 
+                           filled_quantity: Optional[int] = None,
+                           filled_price: Optional[float] = None):
+        """
+        Update order status and fill information.
+        
+        Args:
+            order_id: Order ID
+            status: New status
+            filled_quantity: Filled quantity (optional)
+            filled_price: Fill price (optional)
+        """
+        cursor = self.conn.cursor()
+        
+        if filled_quantity is not None:
+            filled_at = datetime.now().isoformat()
+            cursor.execute('''
+                UPDATE orders 
+                SET status = ?, filled_quantity = ?, filled_price = ?, filled_at = ?
+                WHERE id = ?
+            ''', (status.value, filled_quantity, filled_price, filled_at, order_id))
+        else:
+            cursor.execute('''
+                UPDATE orders 
+                SET status = ?
+                WHERE id = ?
+            ''', (status.value, order_id))
+        
+        self.conn.commit()
+        logger.info(f"Order {order_id} status updated to {status.value}")
+    
+    def mark_replaced(self, old_order_id: int, new_order_id: int):
+        """
+        Mark an order as replaced by another order.
+        
+        Args:
+            old_order_id: ID of order being replaced
+            new_order_id: ID of replacement order
+        """
+        cursor = self.conn.cursor()
+        
+        # Update old order
+        cursor.execute('''
+            UPDATE orders 
+            SET status = 'REPLACED', replaced_by = ?
+            WHERE id = ?
+        ''', (new_order_id, old_order_id))
+        
+        # Update new order
+        cursor.execute('''
+            UPDATE orders 
+            SET replaces = ?
+            WHERE id = ?
+        ''', (old_order_id, new_order_id))
+        
+        self.conn.commit()
+        logger.info(f"Order {old_order_id} replaced by order {new_order_id}")
+    
+    def _row_to_order(self, row: sqlite3.Row) -> TrackedOrder:
+        """Convert database row to TrackedOrder object."""
+        return TrackedOrder(
+            id=row['id'],
+            schwab_order_id=row['schwab_order_id'],
+            account=row['account'],
+            symbol=row['symbol'],
+            quantity=row['quantity'],
+            action=row['action'],
+            order_type=row['order_type'],
+            limit_price=row['limit_price'],
+            stop_price=row['stop_price'],
+            status=OrderStatus(row['status']),
+            submitted_at=datetime.fromisoformat(row['submitted_at']) if row['submitted_at'] else None,
+            filled_at=datetime.fromisoformat(row['filled_at']) if row['filled_at'] else None,
+            filled_quantity=row['filled_quantity'],
+            filled_price=row['filled_price'],
+            notes=row['notes'],
+            replaced_by=row['replaced_by'],
+            replaces=row['replaces']
+        )
+    
+    def close(self):
+        """Close database connection."""
+        if self.conn:
+            self.conn.close()
+            logger.info("Database connection closed")
+

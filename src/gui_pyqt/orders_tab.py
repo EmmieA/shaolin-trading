@@ -1,0 +1,465 @@
+"""
+Orders submission tab - load from Excel and submit to Schwab.
+"""
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
+    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox, QCheckBox
+)
+from PyQt6.QtCore import Qt, pyqtSignal
+from loguru import logger
+from collections import defaultdict
+
+from config import Config
+from src.excel_reader_matrix import ExcelMatrixReader
+from src.order_builder import OrderBuilder
+from src.schwab_client import SchwabClient
+from src.database.db import OrderDatabase
+from src.database.models import TrackedOrder, OrderStatus
+from src.gui_pyqt.components import TabTitle
+
+
+class OrdersTab(QWidget):
+    """Tab for submitting orders from Excel."""
+    
+    # Signal emitted when orders are submitted
+    orders_submitted = pyqtSignal(list)
+    
+    def __init__(self, db: OrderDatabase):
+        """
+        Initialize orders tab.
+        
+        Args:
+            db: OrderDatabase instance
+        """
+        super().__init__()
+        self.db = db
+        self.all_orders = []  # All orders from Excel
+        self.symbol_data = {}  # Organized by symbol
+        self.account_names = []  # List of account names
+        self.current_action = None  # Track last loaded action (BUY/SELL)
+        self.schwab_client = None
+        
+        self.init_ui()
+    
+    def init_ui(self):
+        """Initialize user interface."""
+        layout = QVBoxLayout()
+        self.setLayout(layout)
+        
+        # Header (using reusable TabTitle component)
+        header = TabTitle("Submit Orders from Excel")
+        layout.addWidget(header)
+        
+        # Order type and timing selection (on same row)
+        order_instructions_layout = QHBoxLayout()
+        
+        # Order Type dropdown
+        order_type_label = QLabel("Order Type:")
+        order_type_label.setStyleSheet("font-weight: bold;")
+        order_instructions_layout.addWidget(order_type_label)
+        
+        self.order_type_combo = QComboBox()
+        self.order_type_combo.addItems(['MARKET', 'LIMIT'])
+        self.order_type_combo.setCurrentText(Config.DEFAULT_ORDER_TYPE)
+        self.order_type_combo.setMinimumWidth(150)
+        order_instructions_layout.addWidget(self.order_type_combo)
+        
+        # Space between the two dropdowns
+        order_instructions_layout.addSpacing(32)  # 32px gap
+        
+        # Timing dropdown
+        timing_label = QLabel("Timing:")
+        timing_label.setStyleSheet("font-weight: bold;")
+        order_instructions_layout.addWidget(timing_label)
+        
+        self.timing_combo = QComboBox()
+        self.timing_combo.addItems(['GTC', 'DAY', 'EXT', 'GTC_EXT', 'AM', 'PM'])
+        self.timing_combo.setCurrentText(Config.DEFAULT_ORDER_TIMING)
+        self.timing_combo.setMinimumWidth(150)
+        order_instructions_layout.addWidget(self.timing_combo)
+        
+        # Push everything to the left
+        order_instructions_layout.addStretch()
+        
+        # Add the horizontal layout to the vertical layout (only once!)
+        layout.addLayout(order_instructions_layout)
+        
+        # Action buttons
+        button_layout = QHBoxLayout()
+        
+        self.load_buy_btn = QPushButton("📥 Load BUY Orders")
+        self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
+        button_layout.addWidget(self.load_buy_btn)
+        
+        self.load_sell_btn = QPushButton("📥 Load SELL Orders")
+        self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
+        button_layout.addWidget(self.load_sell_btn)
+        
+        self.refresh_btn = QPushButton("🔄 Refresh from Excel")
+        self.refresh_btn.clicked.connect(self.refresh_from_excel)
+        self.refresh_btn.setEnabled(False)
+        self.refresh_btn.setStyleSheet("QPushButton { background-color: #2196F3; color: white; padding: 8px; }")
+        button_layout.addWidget(self.refresh_btn)
+        
+        button_layout.addStretch()
+        
+        self.submit_btn = QPushButton("✅ Submit Orders")
+        self.submit_btn.clicked.connect(self.submit_orders)
+        self.submit_btn.setEnabled(False)
+        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
+        button_layout.addWidget(self.submit_btn)
+        
+        layout.addLayout(button_layout)
+        
+        # Info label
+        self.info_label = QLabel("Click 'Load BUY Orders' or 'Load SELL Orders' to read from Excel")
+        layout.addWidget(self.info_label)
+        
+        # Orders table (will be dynamically sized)
+        self.table = QTableWidget()
+        self.table.setAlternatingRowColors(True)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.table)
+        
+        # Status label
+        self.status_label = QLabel("")
+        layout.addWidget(self.status_label)
+    
+    def load_from_excel(self, action: str = "BUY"):
+        """
+        Load orders from Excel.
+        
+        Args:
+            action: BUY or SELL
+        """
+        try:
+            self.status_label.setText(f"Loading {action} orders from Excel...")
+            
+            # Get selected order type
+            order_type = self.order_type_combo.currentText()
+            
+            # Read from Excel
+            reader = ExcelMatrixReader()
+            sheet_name = Config.EXCEL_SHEET_NAME_BUY if action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
+            
+            excel_data = reader.read_order_data(
+                sheet_name=sheet_name,
+                action=action,
+                order_type=order_type
+            )
+            
+            # Build orders
+            self.all_orders = OrderBuilder.build_orders(excel_data)
+            
+            if not self.all_orders:
+                self.info_label.setText("No orders found in Excel")
+                self.submit_btn.setEnabled(False)
+                self.refresh_btn.setEnabled(False)
+                return
+            
+            # Save current action for refresh
+            self.current_action = action
+            
+            # Organize by symbol
+            self.organize_by_symbol()
+            
+            # Display in table
+            self.display_orders()
+            
+            symbol_count = len(self.symbol_data)
+            self.info_label.setText(f"Loaded {len(self.all_orders)} orders ({symbol_count} symbols) from Excel")
+            self.status_label.setText(f"✓ Ready to submit orders")
+            self.submit_btn.setEnabled(True)
+            self.refresh_btn.setEnabled(True)
+            
+            logger.info(f"Loaded {len(self.all_orders)} {action} orders from Excel")
+            
+        except Exception as e:
+            self.status_label.setText(f"❌ Error: {str(e)}")
+            QMessageBox.critical(self, "Error Loading Orders", f"Failed to load orders from Excel:\n\n{str(e)}")
+            logger.error(f"Error loading orders: {e}")
+    
+    def refresh_from_excel(self):
+        """Refresh order quantities from Excel, preserving checkbox states."""
+        if not self.current_action:
+            QMessageBox.warning(self, "No Orders", "Load orders first before refreshing")
+            return
+        
+        try:
+            self.status_label.setText("Refreshing from Excel...")
+            logger.info("Starting refresh from Excel...")
+            
+            # Save current checkbox states
+            enabled_symbols = set()
+            all_current_symbols = set()
+            for row in range(self.table.rowCount()):
+                symbol = self.table.item(row, 1).text()
+                all_current_symbols.add(symbol)
+                checkbox_widget = self.table.cellWidget(row, 0)
+                if checkbox_widget:
+                    checkbox = checkbox_widget.findChild(QCheckBox)
+                    if checkbox and checkbox.isChecked():
+                        enabled_symbols.add(symbol)
+            
+            logger.info(f"Saved {len(enabled_symbols)} enabled symbols from {len(all_current_symbols)} total")
+            
+            # Get selected order type
+            order_type = self.order_type_combo.currentText()
+            
+            # Re-read from Excel (create fresh reader each time)
+            self.status_label.setText("Reading Excel file...")
+            logger.info("Creating Excel reader...")
+            reader = ExcelMatrixReader()
+            sheet_name = Config.EXCEL_SHEET_NAME_BUY if self.current_action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
+            
+            logger.info(f"Reading sheet: {sheet_name}")
+            excel_data = reader.read_order_data(
+                sheet_name=sheet_name,
+                action=self.current_action,
+                order_type=order_type
+            )
+            
+            logger.info(f"Read {len(excel_data.get('accounts', []))} raw orders from Excel")
+            
+            # Rebuild orders (this filters out zero quantities)
+            self.status_label.setText("Validating orders...")
+            logger.info("Building and validating orders...")
+            self.all_orders = OrderBuilder.build_orders(excel_data)
+            
+            logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
+            
+            if not self.all_orders:
+                self.status_label.setText("⚠️ No orders found")
+                QMessageBox.information(
+                    self, 
+                    "No Orders", 
+                    "No orders found in Excel after refresh.\n\nThis can happen if:\n"
+                    "- All quantities are zero\n"
+                    "- Excel cells contain errors\n"
+                    "- The sheet is empty"
+                )
+                # Clear the table
+                self.table.setRowCount(0)
+                self.submit_btn.setEnabled(False)
+                self.refresh_btn.setEnabled(False)
+                return
+            
+            # Reorganize by symbol
+            self.status_label.setText("Organizing data...")
+            logger.info("Organizing orders by symbol...")
+            self.organize_by_symbol()
+            
+            # Redisplay table
+            self.status_label.setText("Updating display...")
+            logger.info("Displaying orders in table...")
+            self.display_orders()
+            
+            # Restore checkbox states
+            self.status_label.setText("Restoring selections...")
+            logger.info("Restoring checkbox states...")
+            symbols_removed = all_current_symbols - set(self.symbol_data.keys())
+            symbols_added = set(self.symbol_data.keys()) - all_current_symbols
+            
+            for row in range(self.table.rowCount()):
+                symbol = self.table.item(row, 1).text()
+                checkbox_widget = self.table.cellWidget(row, 0)
+                if checkbox_widget:
+                    checkbox = checkbox_widget.findChild(QCheckBox)
+                    if checkbox:
+                        # If symbol existed before, use its previous state
+                        # If symbol is new, default to enabled
+                        if symbol in all_current_symbols:
+                            checkbox.setChecked(symbol in enabled_symbols)
+                        else:
+                            checkbox.setChecked(True)  # New symbol, enable by default
+            
+            # Log changes
+            if symbols_removed:
+                logger.info(f"Symbols removed (zero quantities): {', '.join(sorted(symbols_removed))}")
+            if symbols_added:
+                logger.info(f"Symbols added: {', '.join(sorted(symbols_added))}")
+            
+            symbol_count = len(self.symbol_data)
+            removed_count = len(symbols_removed)
+            added_count = len(symbols_added)
+            
+            info_parts = [f"Refreshed {len(self.all_orders)} orders ({symbol_count} symbols)"]
+            if removed_count > 0:
+                info_parts.append(f"{removed_count} symbols removed (zero quantities)")
+            if added_count > 0:
+                info_parts.append(f"{added_count} symbols added")
+            
+            self.info_label.setText(" | ".join(info_parts))
+            self.status_label.setText(f"✓ Refreshed - Ready to submit")
+            
+            logger.info(f"Refresh complete: {len(self.all_orders)} orders, {symbol_count} symbols")
+            
+        except Exception as e:
+            self.status_label.setText(f"❌ Refresh failed: {str(e)}")
+            QMessageBox.critical(self, "Refresh Failed", f"Failed to refresh from Excel:\n\n{str(e)}")
+            logger.error(f"Refresh failed: {e}")
+    
+    def organize_by_symbol(self):
+        """Organize orders by symbol for table display."""
+        # Group orders by symbol
+        symbol_orders = defaultdict(lambda: {'action': '', 'accounts': {}})
+        accounts_list = []  # Preserve order from Excel
+        accounts_seen = set()
+        
+        for order in self.all_orders:
+            symbol = order.symbol
+            account = order.account
+            symbol_orders[symbol]['action'] = order.action
+            symbol_orders[symbol]['accounts'][account] = order.quantity
+            
+            # Add account to list in order of first appearance (Excel order)
+            if account not in accounts_seen:
+                accounts_list.append(account)
+                accounts_seen.add(account)
+        
+        self.symbol_data = dict(symbol_orders)
+        self.account_names = accounts_list  # Maintains Excel order
+    
+    def display_orders(self):
+        """Display orders in table organized by symbol."""
+        if not self.symbol_data:
+            return
+        
+        # Set up table structure
+        num_symbols = len(self.symbol_data)
+        num_accounts = len(self.account_names)
+        
+        # Columns: Enable checkbox | Symbol | Action | Account1 | Account2 | ...
+        num_columns = 3 + num_accounts
+        self.table.setRowCount(num_symbols)
+        self.table.setColumnCount(num_columns)
+        
+        # Set headers
+        headers = ['Enable', 'Symbol', 'Action'] + self.account_names
+        self.table.setHorizontalHeaderLabels(headers)
+        
+        # Populate rows
+        for row, (symbol, data) in enumerate(sorted(self.symbol_data.items())):
+            # Enable checkbox
+            checkbox = QCheckBox()
+            checkbox.setChecked(True)
+            checkbox_widget = QWidget()
+            checkbox_layout = QHBoxLayout(checkbox_widget)
+            checkbox_layout.addWidget(checkbox)
+            checkbox_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            checkbox_layout.setContentsMargins(0, 0, 0, 0)
+            self.table.setCellWidget(row, 0, checkbox_widget)
+            
+            # Symbol
+            self.table.setItem(row, 1, QTableWidgetItem(symbol))
+            
+            # Action
+            self.table.setItem(row, 2, QTableWidgetItem(data['action']))
+            
+            # Quantities for each account
+            for col_idx, account in enumerate(self.account_names):
+                qty = data['accounts'].get(account, 0)
+                if qty > 0:
+                    self.table.setItem(row, 3 + col_idx, QTableWidgetItem(str(qty)))
+                else:
+                    item = QTableWidgetItem("-")
+                    item.setForeground(Qt.GlobalColor.gray)
+                    self.table.setItem(row, 3 + col_idx, item)
+    
+    def submit_orders(self):
+        """Submit orders to Schwab."""
+        if not self.all_orders:
+            QMessageBox.warning(self, "No Orders", "No orders to submit")
+            return
+        
+        # Get only enabled symbols
+        enabled_symbols = set()
+        for row in range(self.table.rowCount()):
+            checkbox_widget = self.table.cellWidget(row, 0)
+            checkbox = checkbox_widget.findChild(QCheckBox)
+            if checkbox and checkbox.isChecked():
+                symbol = self.table.item(row, 1).text()
+                enabled_symbols.add(symbol)
+        
+        if not enabled_symbols:
+            QMessageBox.warning(self, "No Orders", "No symbols enabled. Check at least one symbol to submit.")
+            return
+        
+        # Filter orders to only include enabled symbols
+        orders_to_submit = [order for order in self.all_orders if order.symbol in enabled_symbols]
+        
+        if not orders_to_submit:
+            QMessageBox.warning(self, "No Orders", "No orders to submit")
+            return
+        
+        # Show summary
+        symbol_list = ", ".join(sorted(enabled_symbols))
+        
+        # Confirm submission
+        reply = QMessageBox.question(
+            self,
+            "Confirm Submission",
+            f"Submit {len(orders_to_submit)} orders for {len(enabled_symbols)} symbol(s):\n"
+            f"{symbol_list}\n\n"
+            f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        
+        try:
+            self.status_label.setText("Submitting orders...")
+            self.submit_btn.setEnabled(False)
+            
+            # Initialize Schwab client
+            if not self.schwab_client:
+                self.schwab_client = SchwabClient()
+                self.schwab_client.authenticate()
+            
+            # Submit orders
+            result = self.schwab_client.submit_orders(orders_to_submit)
+            
+            # Save to database
+            for order in orders_to_submit:
+                tracked_order = TrackedOrder(
+                    account=order.account,
+                    symbol=order.symbol,
+                    quantity=order.quantity,
+                    action=order.action,
+                    order_type=order.order_type,
+                    limit_price=order.limit_price,
+                    stop_price=order.stop_price,
+                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED
+                )
+                self.db.add_order(tracked_order)
+            
+            # Success
+            self.status_label.setText(f"✓ Successfully submitted {len(orders_to_submit)} orders")
+            QMessageBox.information(
+                self,
+                "Success",
+                f"Successfully {'simulated' if Config.PAPER_TRADING else 'submitted'} {len(orders_to_submit)} orders for {len(enabled_symbols)} symbols!"
+            )
+            
+            # Emit signal
+            self.orders_submitted.emit(orders_to_submit)
+            
+            # Clear orders
+            self.all_orders = []
+            self.symbol_data = {}
+            self.account_names = []
+            self.current_action = None
+            self.table.setRowCount(0)
+            self.submit_btn.setEnabled(False)
+            self.refresh_btn.setEnabled(False)
+            self.info_label.setText("Orders submitted. Load new orders from Excel.")
+            
+            logger.info(f"Successfully submitted {len(orders_to_submit)} orders")
+            
+        except Exception as e:
+            self.status_label.setText(f"❌ Submission failed: {str(e)}")
+            QMessageBox.critical(self, "Submission Failed", f"Failed to submit orders:\n\n{str(e)}")
+            logger.error(f"Order submission failed: {e}")
+            self.submit_btn.setEnabled(True)
+

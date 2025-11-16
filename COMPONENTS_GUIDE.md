@@ -1,0 +1,339 @@
+# PyQt6 Components Guide
+
+## React vs PyQt6: Component Patterns
+
+Your question about componentization is spot-on! Here's how PyQt6 maps to React concepts:
+
+### React Component:
+```jsx
+const TabTitle = ({ children }) => (
+  <h2 style={{ paddingBottom: '24px', fontWeight: 600 }}>
+    {children}
+  </h2>
+);
+
+// Usage
+<TabTitle>Submit Orders</TabTitle>
+```
+
+### PyQt6 Component (Class):
+```python
+class TabTitle(QLabel):
+    """Reusable tab title with consistent styling."""
+    
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self.setStyleSheet("""
+            QLabel {
+                font-size: 18pt;
+                font-weight: 600;
+                padding-bottom: 24px;
+            }
+        """)
+
+# Usage
+title = TabTitle("Submit Orders from Excel")
+layout.addWidget(title)
+```
+
+## Available Components
+
+All components are in `src/gui_pyqt/components.py`:
+
+### 1. **TabTitle** - Main tab header
+```python
+from src.gui_pyqt.components import TabTitle
+
+title = TabTitle("Submit Orders from Excel")
+layout.addWidget(title)
+```
+
+**Styling:**
+- Font: 18pt, weight 600
+- Bottom padding: 24px
+- White color
+
+### 2. **SectionTitle** - Subsection headers
+```python
+from src.gui_pyqt.components import SectionTitle
+
+section = SectionTitle("Active Orders")
+layout.addWidget(section)
+```
+
+**Styling:**
+- Font: 14pt, weight 600
+- Bottom padding: 16px
+
+### 3. **StatusLabel** - Colored status messages
+```python
+from src.gui_pyqt.components import StatusLabel
+
+# Create with initial status
+status = StatusLabel("✓ Orders loaded", status_type="success")
+
+# Update later
+status.set_status("❌ Failed to load", status_type="error")
+
+# Types: "success", "error", "warning", "info"
+```
+
+**Colors:**
+- Success: Green
+- Error: Red
+- Warning: Yellow
+- Info: Blue
+
+### 4. **InfoLabel** - Small help text
+```python
+from src.gui_pyqt.components import InfoLabel
+
+info = InfoLabel("Select orders to submit from the table below")
+layout.addWidget(info)
+```
+
+**Styling:**
+- Font: 9pt
+- Dimmed color (70% opacity)
+- Small padding
+
+### 5. **Card** - Container with border/background
+```python
+from src.gui_pyqt.components import Card
+
+card = Card(padding=16)
+card.addWidget(my_content_widget)
+card.addWidget(another_widget)
+layout.addWidget(card)
+```
+
+**Styling:**
+- Background: Subtle semi-transparent
+- Border: Rounded corners (8px)
+- Padding: Configurable
+
+## Usage Patterns
+
+### Pattern 1: Custom Widget Class (Recommended for complex components)
+
+**When to use:**
+- Need to add methods/behavior
+- Want to subclass for variants
+- Component has state
+
+```python
+class TabTitle(QLabel):
+    """Custom widget class."""
+    
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self.setStyleSheet("...")
+    
+    def set_warning(self):
+        """Add custom methods."""
+        self.setStyleSheet("color: yellow;")
+```
+
+### Pattern 2: Factory Function (Simpler)
+
+**When to use:**
+- Simple components
+- No inheritance needed
+- Just need consistent styling
+
+```python
+def create_tab_title(text: str) -> QLabel:
+    """Factory function."""
+    label = QLabel(text)
+    label.setStyleSheet("...")
+    return label
+
+# Usage
+title = create_tab_title("My Tab")
+```
+
+### Pattern 3: QSS with Object Names (Global styling)
+
+**When to use:**
+- Style ALL instances the same
+- Want centralized theming
+- No per-component logic
+
+```python
+# In main.py apply_custom_styles()
+QLabel[objectName="tabTitle"] {
+    font-size: 18pt;
+    padding-bottom: 24px;
+}
+
+# In your tab
+title = QLabel("My Title")
+title.setObjectName("tabTitle")  # Gets the global style
+```
+
+## Real-World Example
+
+### Before (Repetitive):
+
+```python
+# orders_tab.py
+header = QLabel("<h2>Submit Orders</h2>")
+header.setStyleSheet("font-size: 18pt; font-weight: 600; padding-bottom: 24px;")
+
+# active_orders_tab.py
+header = QLabel("<h2>Active Orders</h2>")
+header.setStyleSheet("font-size: 18pt; font-weight: 600; padding-bottom: 24px;")
+
+# history_tab.py
+header = QLabel("<h2>Order History</h2>")
+header.setStyleSheet("font-size: 18pt; font-weight: 600; padding-bottom: 24px;")
+```
+
+### After (DRY):
+
+```python
+from src.gui_pyqt.components import TabTitle
+
+# orders_tab.py
+header = TabTitle("Submit Orders from Excel")
+
+# active_orders_tab.py
+header = TabTitle("Active Orders")
+
+# history_tab.py
+header = TabTitle("Order History")
+```
+
+✅ **Benefits:**
+- Change padding once, affects all tabs
+- Consistent styling guaranteed
+- Less code duplication
+- Easy to maintain
+
+## Updating Styles
+
+### Option A: Change Component Class
+```python
+# In src/gui_pyqt/components.py
+class TabTitle(QLabel):
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self.setStyleSheet("""
+            QLabel {
+                padding-bottom: 32px;  /* Changed from 24px */
+            }
+        """)
+```
+
+All tabs update automatically! 🎉
+
+### Option B: Use Props (like React)
+```python
+class TabTitle(QLabel):
+    def __init__(self, text: str, padding_bottom: int = 24, parent=None):
+        super().__init__(text, parent)
+        self.setStyleSheet(f"""
+            QLabel {{
+                padding-bottom: {padding_bottom}px;
+            }}
+        """)
+
+# Usage
+title = TabTitle("My Title", padding_bottom=32)  # Custom padding
+```
+
+## Component Composition
+
+Like React, you can compose components:
+
+```python
+class OrderCard(Card):
+    """Specialized card for displaying orders."""
+    
+    def __init__(self, order, parent=None):
+        super().__init__(padding=16, parent=parent)
+        
+        # Add title
+        title = SectionTitle(f"Order #{order.id}")
+        self.addWidget(title)
+        
+        # Add status
+        status = StatusLabel(order.status, status_type="success")
+        self.addWidget(status)
+        
+        # Add details
+        details = InfoLabel(f"Submitted: {order.timestamp}")
+        self.addWidget(details)
+
+# Usage - just one line!
+card = OrderCard(my_order)
+layout.addWidget(card)
+```
+
+## Pro Tips
+
+### 1. **Extract Common Patterns**
+If you use the same widget setup 3+ times, make it a component!
+
+### 2. **Use Object Names for QSS**
+```python
+self.setObjectName("myComponent")
+```
+Allows targeting in global styles without inline CSS.
+
+### 3. **Group Related Components**
+```python
+# components.py
+class TabTitle(QLabel): pass
+class SectionTitle(QLabel): pass
+class InfoLabel(QLabel): pass
+
+# Or create submodules
+# components/
+#   __init__.py
+#   labels.py
+#   buttons.py
+#   cards.py
+```
+
+### 4. **Document Your Components**
+Like we did - include usage examples in docstrings!
+
+### 5. **Create a Component Library**
+Build up your `components.py` over time as you find patterns.
+
+## Comparison to Other Patterns
+
+### ❌ Inline Styling (Bad - Not DRY)
+```python
+label = QLabel("Title")
+label.setStyleSheet("font-size: 18pt; padding-bottom: 24px;")  # Repeated everywhere
+```
+
+### ⚠️ Global QSS Only (Limited)
+```python
+# In main.py
+QLabel { font-size: 18pt; }  # Affects ALL labels, too broad
+```
+
+### ✅ Component Pattern (Best)
+```python
+from src.gui_pyqt.components import TabTitle
+title = TabTitle("My Title")  # Reusable, maintainable, DRY
+```
+
+## Summary
+
+**PyQt6 ≈ React Component Patterns:**
+
+| React | PyQt6 |
+|-------|-------|
+| `const MyComponent = () => <div>...</div>` | `class MyComponent(QWidget)` |
+| `<MyComponent />` | `widget = MyComponent()` |
+| Props: `<Component title="Hi" />` | Constructor args: `MyComponent("Hi")` |
+| `children` | `layout.addWidget(child)` |
+| CSS modules | `.setStyleSheet()` or object names |
+| Styled-components | Custom widget classes |
+
+**The PyQt6 component pattern follows the same DRY principles as React - just with classes instead of functions!** 🎯
+

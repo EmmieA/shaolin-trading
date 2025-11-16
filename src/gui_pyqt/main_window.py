@@ -1,0 +1,164 @@
+"""
+Main application window with tabbed interface.
+"""
+from PyQt6.QtWidgets import (
+    QMainWindow, QTabWidget, QWidget, QVBoxLayout,
+    QStatusBar, QMenuBar, QMessageBox
+)
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QIcon
+from loguru import logger
+
+from src.gui_pyqt.orders_tab import OrdersTab
+from src.gui_pyqt.active_orders_tab import ActiveOrdersTab
+from src.gui_pyqt.history_tab import HistoryTab
+from src.gui_pyqt.settings_tab import SettingsTab
+from src.database.db import OrderDatabase
+from config import Config
+
+
+class MainWindow(QMainWindow):
+    """Main application window."""
+    
+    # Signals
+    orders_submitted = pyqtSignal(list)  # Emitted when orders are submitted
+    
+    def __init__(self):
+        """Initialize main window."""
+        super().__init__()
+        
+        # Initialize database
+        self.db = OrderDatabase()
+        
+        # Setup UI
+        self.setWindowTitle("Shaolin Trading - Portfolio Manager")
+        self.setMinimumSize(1200, 800)
+        
+        # Create central widget
+        self.central_widget = QWidget()
+        self.setCentralWidget(self.central_widget)
+        
+        # Create layout
+        layout = QVBoxLayout()
+        self.central_widget.setLayout(layout)
+        
+        # Create tab widget
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        
+        # Create tabs
+        self.orders_tab = OrdersTab(self.db)
+        self.active_orders_tab = ActiveOrdersTab(self.db)
+        self.history_tab = HistoryTab(self.db)
+        self.settings_tab = SettingsTab()
+        
+        # Add tabs
+        self.tabs.addTab(self.orders_tab, "📋 Submit Orders")
+        self.tabs.addTab(self.active_orders_tab, "🔄 Active Orders")
+        self.tabs.addTab(self.history_tab, "📊 History")
+        self.tabs.addTab(self.settings_tab, "⚙️ Settings")
+        
+        # Create menu bar
+        self.create_menu_bar()
+        
+        # Create status bar
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+        self.update_status("Ready")
+        
+        # Connect signals
+        self.orders_tab.orders_submitted.connect(self.on_orders_submitted)
+        self.active_orders_tab.order_cancelled.connect(self.on_order_cancelled)
+        self.active_orders_tab.order_replaced.connect(self.on_order_replaced)
+        
+        logger.info("Main window initialized")
+    
+    def create_menu_bar(self):
+        """Create application menu bar."""
+        menubar = self.menuBar()
+        
+        # File menu
+        file_menu = menubar.addMenu("&File")
+        
+        refresh_action = QAction("&Refresh", self)
+        refresh_action.setShortcut("F5")
+        refresh_action.triggered.connect(self.refresh_all)
+        file_menu.addAction(refresh_action)
+        
+        file_menu.addSeparator()
+        
+        exit_action = QAction("E&xit", self)
+        exit_action.setShortcut("Ctrl+Q")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+        
+        # Orders menu
+        orders_menu = menubar.addMenu("&Orders")
+        
+        submit_action = QAction("&Submit from Excel", self)
+        submit_action.setShortcut("Ctrl+S")
+        submit_action.triggered.connect(self.orders_tab.load_from_excel)
+        orders_menu.addAction(submit_action)
+        
+        # Help menu
+        help_menu = menubar.addMenu("&Help")
+        
+        about_action = QAction("&About", self)
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+    
+    def update_status(self, message: str):
+        """Update status bar message."""
+        self.status_bar.showMessage(message)
+    
+    def refresh_all(self):
+        """Refresh all tabs."""
+        self.update_status("Refreshing...")
+        self.active_orders_tab.refresh()
+        self.history_tab.refresh()
+        self.update_status("Refreshed")
+    
+    def on_orders_submitted(self, orders):
+        """Handle orders submitted event."""
+        self.update_status(f"Submitted {len(orders)} orders")
+        # Refresh active orders tab
+        self.active_orders_tab.refresh()
+        self.history_tab.refresh()
+    
+    def on_order_cancelled(self, order_id):
+        """Handle order cancelled event."""
+        self.update_status(f"Order {order_id} cancelled")
+        self.history_tab.refresh()
+    
+    def on_order_replaced(self, old_id, new_id):
+        """Handle order replaced event."""
+        self.update_status(f"Order {old_id} replaced with {new_id}")
+        self.history_tab.refresh()
+    
+    def show_about(self):
+        """Show about dialog."""
+        QMessageBox.about(
+            self,
+            "About Shaolin Trading",
+            "<h3>Shaolin Trading</h3>"
+            "<p>Portfolio order management system</p>"
+            "<p>Automates order submission from Excel to Schwab</p>"
+            "<br>"
+            f"<p><b>Paper Trading Mode:</b> {'ON' if Config.PAPER_TRADING else 'OFF'}</p>"
+        )
+    
+    def closeEvent(self, event):
+        """Handle window close event."""
+        reply = QMessageBox.question(
+            self,
+            "Confirm Exit",
+            "Are you sure you want to exit?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        
+        if reply == QMessageBox.StandardButton.Yes:
+            self.db.close()
+            event.accept()
+        else:
+            event.ignore()
+

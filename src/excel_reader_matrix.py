@@ -1,0 +1,407 @@
+"""
+Excel integration for reading portfolio calculations in matrix format.
+
+Expected layout:
+    Row 1: Account names as column headers
+    Column A: Stock symbols
+    Matrix: Quantities for each account/symbol combination
+"""
+from pathlib import Path
+from typing import Dict, List, Any, Optional
+import xlwings as xw
+from loguru import logger
+
+from config import Config
+from src.utils.validator import OrderValidator
+
+
+class ExcelMatrixReader:
+    """Reads order data from Excel in matrix format."""
+    
+    def __init__(self, file_path: str = None):
+        """
+        Initialize Excel reader.
+        
+        Args:
+            file_path: Path to Excel file (uses config default if not provided)
+        """
+        self.file_path = Path(file_path or Config.EXCEL_FILE_PATH)
+        if not self.file_path.exists():
+            raise FileNotFoundError(f"Excel file not found: {self.file_path}")
+    
+    def read_order_data(self, 
+                        sheet_name: str = None,
+                        action: str = "BUY",
+                        order_type: str = "MARKET") -> Dict[str, List[Any]]:
+        """
+        Read order data from Excel matrix format.
+        
+        Args:
+            sheet_name: Sheet name (uses config default if not provided)
+            action: BUY or SELL (determined by sheet)
+            order_type: Order type (defaults to MARKET)
+        
+        Returns:
+            Dictionary with keys: accounts, symbols, quantities, actions, order_types
+        
+        Raises:
+            ValueError: If data validation fails
+        """
+        sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        
+        app = None
+        wb = None
+        
+        try:
+            # Open workbook (or connect to existing instance)
+            logger.debug("Opening Excel application...")
+            app = xw.App(visible=False)
+            
+            logger.debug(f"Opening workbook: {self.file_path}")
+            wb = app.books.open(self.file_path)
+            
+            logger.debug(f"Accessing sheet: {sheet_name}")
+            sheet = wb.sheets[sheet_name]
+            
+            # Read account headers (row 1, starting from column B)
+            accounts_range = Config.CELL_ACCOUNTS  # e.g., "B1:Z1"
+            logger.debug(f"Reading accounts from: {accounts_range}")
+            account_names = self._read_range(sheet, accounts_range)
+            
+            # Read symbol column (column A, starting from row 2)
+            symbols_range = Config.CELL_SYMBOLS  # e.g., "A2:A50"
+            logger.debug(f"Reading symbols from: {symbols_range}")
+            symbols = self._read_range(sheet, symbols_range)
+            
+            # Read quantities matrix (starting from B2)
+            quantities_range = Config.CELL_QUANTITIES  # e.g., "B2:Z50"
+            logger.debug(f"Reading quantities from: {quantities_range}")
+            quantities_matrix = self._read_matrix(sheet, quantities_range)
+            
+            # Convert matrix to order list
+            logger.debug("Converting matrix to orders...")
+            data = self._matrix_to_orders(
+                account_names,
+                symbols,
+                quantities_matrix,
+                action,
+                order_type
+            )
+            
+            # Validate raw data
+            logger.debug("Validating order data...")
+            errors = OrderValidator.validate_excel_data(data)
+            if errors:
+                raise ValueError(f"Excel data validation failed: {'; '.join(errors)}")
+            
+            logger.info(f"Successfully read {len(data['accounts'])} orders from Excel matrix")
+            return data
+            
+        except Exception as e:
+            logger.error(f"Error reading Excel file: {e}")
+            raise
+            
+        finally:
+            # Always close workbook and quit app, even if there was an error
+            try:
+                if wb is not None:
+                    logger.debug("Closing workbook...")
+                    wb.close()
+            except Exception as e:
+                logger.warning(f"Error closing workbook: {e}")
+            
+            try:
+                if app is not None:
+                    logger.debug("Quitting Excel application...")
+                    app.quit()
+            except Exception as e:
+                logger.warning(f"Error quitting Excel app: {e}")
+    
+    def _read_range(self, sheet, range_str: str) -> List[Any]:
+        """
+        Read a single row or column range.
+        PRESERVES blank cells to maintain alignment with matrix.
+        
+        Args:
+            sheet: xlwings sheet object
+            range_str: Excel range like "B1:Z1" or "A2:A50"
+        
+        Returns:
+            List of values (with blanks preserved as empty strings)
+        """
+        if not range_str:
+            return []
+        
+        try:
+            values = sheet.range(range_str).value
+            
+            # Handle single cell
+            if not isinstance(values, list):
+                return [str(values).strip() if values is not None else '']
+            
+            # Flatten if needed (for row/column ranges)
+            if isinstance(values[0], list):
+                # Column range: [[val1], [val2]] -> [val1, val2]
+                values = [item[0] if item else None for item in values]
+            
+            # Convert to strings, preserving blanks as empty strings
+            result = []
+            for v in values:
+                if v is None or v == '':
+                    result.append('')
+                else:
+                    result.append(str(v).strip())
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error reading range {range_str}: {e}")
+            return []
+    
+    def _read_matrix(self, sheet, range_str: str) -> List[List[Any]]:
+        """
+        Read a 2D matrix of values.
+        
+        Args:
+            sheet: xlwings sheet object
+            range_str: Excel range like "B2:Z50"
+        
+        Returns:
+            2D list of values (rows x columns)
+        """
+        if not range_str:
+            return []
+        
+        try:
+            values = sheet.range(range_str).value
+            
+            # Handle single cell
+            if not isinstance(values, list):
+                return [[values]] if values is not None else [[]]
+            
+            # Handle single row
+            if not isinstance(values[0], list):
+                return [values]
+            
+            # Already a 2D matrix
+            return values
+            
+        except Exception as e:
+            logger.error(f"Error reading matrix {range_str}: {e}")
+            return []
+    
+    def _matrix_to_orders(self,
+                         account_names: List[str],
+                         symbols: List[str],
+                         quantities_matrix: List[List[Any]],
+                         action: str,
+                         order_type: str) -> Dict[str, List[Any]]:
+        """
+        Convert matrix format to order list format.
+        
+        Args:
+            account_names: List of account names from header row
+            symbols: List of stock symbols from first column
+            quantities_matrix: 2D array of quantities
+            action: BUY or SELL
+            order_type: Order type
+        
+        Returns:
+            Dictionary with parallel lists for orders
+        """
+        accounts = []
+        order_symbols = []
+        quantities = []
+        actions = []
+        order_types = []
+        
+        # Iterate through matrix
+        for row_idx, symbol in enumerate(symbols):
+            # Skip blank symbol rows
+            if not symbol or symbol.strip() == '':
+                continue
+            
+            # Get quantities for this symbol across all accounts
+            if row_idx >= len(quantities_matrix):
+                continue
+            
+            row_quantities = quantities_matrix[row_idx]
+            
+            for col_idx, account in enumerate(account_names):
+                # Skip blank account columns
+                if not account or account.strip() == '':
+                    continue
+                
+                # Get quantity for this account/symbol
+                if col_idx >= len(row_quantities):
+                    continue
+                
+                qty = row_quantities[col_idx]
+                
+                # Skip if empty, None, or error
+                if qty is None or qty == '' or self._is_error_value(qty):
+                    continue
+                
+                # Try to convert to number with rounding
+                try:
+                    qty_num = float(qty)
+                    if qty_num <= 0:
+                        continue
+                    qty_int = round(qty_num)  # Round to nearest integer
+                except (ValueError, TypeError):
+                    continue
+                
+                # Add this order
+                accounts.append(account)
+                order_symbols.append(symbol)
+                quantities.append(qty_int)
+                actions.append(action)
+                order_types.append(order_type)
+        
+        return {
+            'accounts': accounts,
+            'symbols': order_symbols,
+            'quantities': quantities,
+            'actions': actions,
+            'order_types': order_types
+        }
+    
+    def _is_error_value(self, value: Any) -> bool:
+        """
+        Check if value is an Excel error (like #DIV/0!).
+        
+        Args:
+            value: Cell value to check
+        
+        Returns:
+            True if it's an error value
+        """
+        if value is None:
+            return True
+        
+        value_str = str(value).upper()
+        
+        # Common Excel errors
+        error_values = [
+            '#DIV/0!', '#N/A', '#NAME?', '#NULL!', 
+            '#NUM!', '#REF!', '#VALUE!', '#ERROR'
+        ]
+        
+        return any(err in value_str for err in error_values)
+    
+    def read_order_data_static(self,
+                               sheet_name: str = None,
+                               action: str = "BUY",
+                               order_type: str = "MARKET") -> Dict[str, List[Any]]:
+        """
+        Read order data using openpyxl (for static Excel files).
+        Alternative that doesn't require Excel to be installed.
+        
+        Args:
+            sheet_name: Sheet name
+            action: BUY or SELL
+            order_type: Order type
+        
+        Returns:
+            Dictionary with order data
+        """
+        from openpyxl import load_workbook
+        
+        sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        
+        try:
+            wb = load_workbook(self.file_path, data_only=True)
+            sheet = wb[sheet_name]
+            
+            # Read account headers
+            account_names = self._read_range_openpyxl(sheet, Config.CELL_ACCOUNTS)
+            
+            # Read symbols
+            symbols = self._read_range_openpyxl(sheet, Config.CELL_SYMBOLS)
+            
+            # Read quantities matrix
+            quantities_matrix = self._read_matrix_openpyxl(sheet, Config.CELL_QUANTITIES)
+            
+            wb.close()
+            
+            # Convert to orders
+            data = self._matrix_to_orders(
+                account_names,
+                symbols,
+                quantities_matrix,
+                action,
+                order_type
+            )
+            
+            # Validate
+            errors = OrderValidator.validate_excel_data(data)
+            if errors:
+                raise ValueError(f"Excel data validation failed: {'; '.join(errors)}")
+            
+            return data
+            
+        except Exception as e:
+            logger.error(f"Error reading Excel file with openpyxl: {e}")
+            raise
+    
+    def _read_range_openpyxl(self, sheet, range_str: str) -> List[Any]:
+        """
+        Read range using openpyxl (single row or column).
+        PRESERVES blank cells to maintain alignment with matrix.
+        """
+        if not range_str:
+            return []
+        
+        try:
+            cells = sheet[range_str]
+            
+            # Extract values
+            if isinstance(cells, tuple):
+                # Multiple cells
+                if isinstance(cells[0], tuple):
+                    # 2D range, flatten
+                    values = [cell.value for row in cells for cell in row]
+                else:
+                    # 1D range
+                    values = [cell.value for cell in cells]
+            else:
+                # Single cell
+                values = [cells.value]
+            
+            # Convert to strings, preserving blanks as empty strings
+            result = []
+            for v in values:
+                if v is None or v == '':
+                    result.append('')
+                else:
+                    result.append(str(v).strip())
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error reading range {range_str} with openpyxl: {e}")
+            return []
+    
+    def _read_matrix_openpyxl(self, sheet, range_str: str) -> List[List[Any]]:
+        """Read 2D matrix using openpyxl."""
+        if not range_str:
+            return []
+        
+        try:
+            cells = sheet[range_str]
+            
+            # Convert to 2D list
+            if isinstance(cells, tuple) and isinstance(cells[0], tuple):
+                # Already 2D
+                return [[cell.value for cell in row] for row in cells]
+            elif isinstance(cells, tuple):
+                # 1D, make it 2D
+                return [[cell.value for cell in cells]]
+            else:
+                # Single cell
+                return [[cells.value]]
+            
+        except Exception as e:
+            logger.error(f"Error reading matrix {range_str} with openpyxl: {e}")
+            return []
+
