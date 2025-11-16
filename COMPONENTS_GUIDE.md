@@ -104,7 +104,57 @@ chip.setEnabled(False)  # Automatically styled as gray
 - Tag-like buttons
 - Compact action buttons that don't need heavy emphasis
 
-### 3. **SectionTitle** - Subsection headers
+### 3. **OutlinedButton** - Material Design outlined button
+```python
+from src.gui_pyqt.components import OutlinedButton
+
+# Create an outlined button for secondary actions
+cancel_btn = OutlinedButton(
+    text="Cancel All",
+    icon="mdi6.close-circle",   # QtAwesome icon
+    color="#F44336",            # Material Red
+    icon_size=24                # Icon size in pixels (default: 24)
+)
+cancel_btn.clicked.connect(lambda: cancel_action())
+
+# Cancel & Replace (note: && to show single &)
+replace_btn = OutlinedButton(
+    text="Cancel && Replace",
+    icon="mdi6.swap-horizontal",
+    color="#FF9800"  # Material Orange
+)
+
+# Common Material colors:
+# Red (Danger): #F44336
+# Orange (Warning): #FF9800
+# Blue (Info): #2196F3
+# Teal (Accent): #14b8a6
+
+# Without icon
+simple_outlined = OutlinedButton(text="Delete", color="#F44336")
+
+# Disabled state
+button.setEnabled(False)  # Automatically styled as gray
+```
+
+**Styling:**
+- Outlined border (1px solid, 30% opacity of color)
+- Translucent background (15% opacity of color)
+- Colored text matching the theme
+- Border radius: 6px
+- Padding: 8px 16px
+- Font: weight 500
+- Hover state: 25% opacity background, darker border
+- Pressed state: 35% opacity background
+- Disabled state: Gray with low opacity
+
+**Use Cases:**
+- Secondary actions (Cancel, Delete, Remove)
+- Destructive actions (Cancel All)
+- Warning actions (Cancel & Replace)
+- Actions that need less visual weight than primary buttons
+
+### 4. **SectionTitle** - Subsection headers
 ```python
 from src.gui_pyqt.components import SectionTitle
 
@@ -116,7 +166,7 @@ layout.addWidget(section)
 - Font: 14pt, weight 600
 - Bottom padding: 16px
 
-### 4. **StatusLabel** - Colored status messages
+### 5. **StatusLabel** - Colored status messages
 ```python
 from src.gui_pyqt.components import StatusLabel
 
@@ -135,7 +185,7 @@ status.set_status("❌ Failed to load", status_type="error")
 - Warning: Yellow
 - Info: Blue
 
-### 5. **InfoLabel** - Small help text
+### 6. **InfoLabel** - Small help text
 ```python
 from src.gui_pyqt.components import InfoLabel
 
@@ -148,7 +198,7 @@ layout.addWidget(info)
 - Dimmed color (70% opacity)
 - Small padding
 
-### 6. **Card** - Container with border/background
+### 7. **Card** - Container with border/background
 ```python
 from src.gui_pyqt.components import Card
 

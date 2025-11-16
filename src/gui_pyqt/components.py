@@ -129,6 +129,94 @@ class ChipButton(QPushButton):
         return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
 
 
+class OutlinedButton(QPushButton):
+    """
+    Material Design outlined button - border and text colored, transparent background.
+    Perfect for secondary actions like Cancel, Delete, etc.
+    
+    Like a React component with props:
+    <OutlinedButton color="#F44336" icon="mdi6.close" text="Cancel" />
+    
+    Usage:
+        cancel_btn = OutlinedButton(
+            text="Cancel All",
+            icon="mdi6.close-circle",
+            color="#F44336"  # Material Red
+        )
+        cancel_btn.clicked.connect(lambda: do_something())
+        
+        replace_btn = OutlinedButton(
+            text="Cancel && Replace",  # Note: && to show single &
+            icon="mdi6.swap-horizontal",
+            color="#FF9800"  # Material Orange
+        )
+    
+    Common Material colors:
+        Red (Danger): #F44336
+        Orange (Warning): #FF9800
+        Blue (Info): #2196F3
+        Teal (Accent): #14b8a6
+    """
+    
+    def __init__(self, text: str, icon: str = None, color: str = "#2196F3",
+                 icon_size: int = 24, parent=None):
+        """
+        Create an outlined button.
+        
+        Args:
+            text: Button text
+            icon: QtAwesome icon name (e.g., 'mdi6.close', 'fa5s.check')
+            color: Hex color for the button theme (default: Material Blue)
+            icon_size: Icon size in pixels (default: 24)
+            parent: Parent widget
+        """
+        # Set up button with icon if provided
+        if icon:
+            icon_obj = qta.icon(icon, color=color)
+            super().__init__(icon_obj, f" {text}", parent)
+            self.setIconSize(QSize(icon_size, icon_size))
+        else:
+            super().__init__(text, parent)
+        
+        # Store color for style generation
+        self.color = color
+        
+        # Convert hex color to RGB for rgba() usage
+        r, g, b = self._hex_to_rgb(color)
+        
+        # Apply outlined button styling with theme color
+        self.setStyleSheet(f"""
+            QPushButton {{
+                background-color: rgba({r}, {g}, {b}, 0.15);
+                color: {color};
+                color: white;
+                border: 1px solid rgba({r}, {g}, {b}, 0.3);
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-weight: 600;
+                min-height: 32px;
+            }}
+            QPushButton:hover {{
+                background-color: rgba({r}, {g}, {b}, 0.25);
+                border-color: rgba({r}, {g}, {b}, 0.5);
+            }}
+            QPushButton:pressed {{
+                background-color: rgba({r}, {g}, {b}, 0.35);
+            }}
+            QPushButton:disabled {{
+                background-color: rgba(128, 128, 128, 0.1);
+                color: rgba(128, 128, 128, 0.5);
+                border: 1px solid rgba(128, 128, 128, 0.2);
+            }}
+        """)
+    
+    @staticmethod
+    def _hex_to_rgb(hex_color: str) -> tuple:
+        """Convert hex color to RGB tuple."""
+        hex_color = hex_color.lstrip('#')
+        return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
+
+
 class SectionTitle(QLabel):
     """
     Smaller section title for subsections within tabs.

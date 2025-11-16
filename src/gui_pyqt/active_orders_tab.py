@@ -19,7 +19,7 @@ from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient
-from src.gui_pyqt.components import TabTitle, ChipButton
+from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton
 from src.gui_pyqt.spacing import add_vertical_spacer
 
 
@@ -61,7 +61,7 @@ class ActiveOrdersTab(QWidget):
             text="Refresh",
             icon="mdi6.refresh",
             color="#2196F3",
-            icon_size=18
+            icon_size=24
         )
         self.refresh_btn.clicked.connect(self.refresh)
         button_layout.addWidget(self.refresh_btn)
@@ -70,7 +70,7 @@ class ActiveOrdersTab(QWidget):
             text="Clear All Orders",
             icon="mdi6.delete-sweep",
             color="#F44336",
-            icon_size=18
+            icon_size=24
         )
         self.clear_all_btn.clicked.connect(self.clear_all_orders)
         button_layout.addWidget(self.clear_all_btn)
@@ -248,42 +248,20 @@ class ActiveOrdersTab(QWidget):
         actions_layout = QHBoxLayout()
         
         # Cancel All button
-        cancel_all_btn = QPushButton("Cancel All")
-        cancel_all_btn.setIcon(qta.icon('mdi6.close-circle', color='#F44336'))
-        cancel_all_btn.setIconSize(QSize(18, 18))
-        cancel_all_btn.setStyleSheet("""
-            QPushButton {
-                background-color: rgba(244, 67, 54, 0.15);
-                color: #F44336;
-                border: 1px solid rgba(244, 67, 54, 0.3);
-                border-radius: 6px;
-                padding: 8px 16px;
-                font-weight: 500;
-            }
-            QPushButton:hover {
-                background-color: rgba(244, 67, 54, 0.25);
-            }
-        """)
+        cancel_all_btn = OutlinedButton(
+            text="Cancel All",
+            icon="mdi6.close-circle",
+            color="#F44336"  # Material Red
+        )
         cancel_all_btn.clicked.connect(lambda: self.cancel_all_for_group(symbol, action))
         actions_layout.addWidget(cancel_all_btn)
         
         # Cancel & Replace button
-        cancel_replace_btn = QPushButton("Cancel & Replace")
-        cancel_replace_btn.setIcon(qta.icon('mdi6.swap-horizontal', color='#FF9800'))
-        cancel_replace_btn.setIconSize(QSize(18, 18))
-        cancel_replace_btn.setStyleSheet("""
-            QPushButton {
-                background-color: rgba(255, 152, 0, 0.15);
-                color: #FF9800;
-                border: 1px solid rgba(255, 152, 0, 0.3);
-                border-radius: 6px;
-                padding: 8px 16px;
-                font-weight: 700;
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 152, 0, 0.25);
-            }
-        """)
+        cancel_replace_btn = OutlinedButton(
+            text="Cancel && Replace",
+            icon="mdi6.swap-horizontal",
+            color="#FF9800"  # Material Orange
+        )
         cancel_replace_btn.clicked.connect(lambda: self.cancel_and_replace_group(symbol, action))
         actions_layout.addWidget(cancel_replace_btn)
         
@@ -514,8 +492,8 @@ class ActiveOrdersTab(QWidget):
             
             reply = QMessageBox.question(
                 self,
-                "Cancel & Replace Orders",
-                f"Cancel & Replace {action} orders for {symbol}?\n\n{comparison}\n\n"
+                "Cancel && Replace Orders",
+                f"Cancel && Replace {action} orders for {symbol}?\n\n{comparison}\n\n"
                 f"This will cancel {len(orders)} old order(s) and submit {len(symbol_new_orders)} new order(s).",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No

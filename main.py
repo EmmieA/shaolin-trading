@@ -282,6 +282,26 @@ def apply_custom_styles(app: QApplication):
         image: none;
     }
     
+    /* Table checkboxes (different from QCheckBox) */
+    QTableWidget::indicator {
+        width: 18px;
+        height: 18px;
+        border: 2px solid #3a3a3a;
+        border-radius: 4px;
+        background-color: #252525;
+    }
+    
+    QTableWidget::indicator:hover {
+        border-color: #4a4a4a;
+        background-color: #2a2a2a;
+    }
+    
+    QTableWidget::indicator:checked {
+        background-color: #14b8a6;
+        border-color: #14b8a6;
+        image: url(assets/checkmark.svg);
+    }
+    
     /* ===== LABELS ===== */
     QLabel {
         color: #e0e0e0;

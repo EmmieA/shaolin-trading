@@ -38,8 +38,13 @@ class HistoryTab(QWidget):
         
         # Action buttons
         button_layout = QHBoxLayout()
-        
-        self.refresh_btn = QPushButton("🔄 Refresh")
+
+        self.refresh_btn = ChipButton(
+            text="Refresh",
+            icon="mdi6.refresh",
+            color="#2196F3",
+            icon_size=24
+        )
         self.refresh_btn.clicked.connect(self.refresh)
         button_layout.addWidget(self.refresh_btn)
         

@@ -80,11 +80,11 @@ class OrdersTab(QWidget):
         button_layout.addWidget(self.load_sell_btn)
         
         # Spacing between chips
-        button_layout.addSpacing(6)
+        button_layout.addSpacing(24)
         
         # Refresh chip
         self.refresh_btn = ChipButton(
-            text="Refresh",
+            text="Refresh from Excel",
             icon="mdi6.microsoft-excel",
             color="#2196F3",
             icon_size=24
@@ -476,6 +476,9 @@ class OrdersTab(QWidget):
                 price_item = QTableWidgetItem(f"${price:.2f}")
                 price_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 price_item.setForeground(Qt.GlobalColor.darkGreen)
+                font = price_item.font()
+                font.setBold(True)
+                price_item.setFont(font)
                 price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, 2, price_item)
             else:
