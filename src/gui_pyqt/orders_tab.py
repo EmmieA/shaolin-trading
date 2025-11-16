@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
     QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from loguru import logger
 from collections import defaultdict
 import qtawesome as qta
@@ -131,10 +131,39 @@ class OrdersTab(QWidget):
         # Push everything to the left
         order_instructions_layout.addStretch()
         
-        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
+        self.submit_btn = QPushButton(" Submit Orders")
+        self.submit_btn.setIcon(qta.icon('mdi6.send', color='gray'))  # Start with gray (disabled)
+        self.submit_btn.setIconSize(QSize(28, 28))  # Set icon size (width, height) in pixels
         self.submit_btn.clicked.connect(self.submit_orders)
         self.submit_btn.setEnabled(False)
-        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
+        # Style respects enabled/disabled states
+        self.submit_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4CAF50;
+                color: white;
+                padding: 10px;
+                font-weight: bold;
+                border-radius: 8px;
+                border: none;  /* Remove theme border */
+            }
+            QPushButton:hover {
+                background-color: #45a049;
+                border: none;
+            }
+            QPushButton:pressed {
+                background-color: #3d8b40;
+                border: none;
+            }
+            QPushButton:disabled {
+                background-color: rgba(128, 128, 128, 0.3);
+                color: rgba(255, 255, 255, 0.5);
+                border: none;
+            }
+            QPushButton:focus {
+                border: none;  /* No focus border */
+                outline: none;
+            }
+        """)
         order_instructions_layout.addWidget(self.submit_btn)
         
         # Add the horizontal layout to the vertical layout (only once!)
@@ -167,6 +196,14 @@ class OrdersTab(QWidget):
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
     
+    def set_submit_button_enabled(self, enabled: bool):
+        """Enable or disable submit button with appropriate icon color."""
+        self.submit_btn.setEnabled(enabled)
+        if enabled:
+            self.submit_btn.setIcon(qta.icon('mdi6.send', color='white'))
+        else:
+            self.submit_btn.setIcon(qta.icon('mdi6.send', color='gray'))
+    
     def load_from_excel(self, action: str = "BUY"):
         """
         Load orders from Excel.
@@ -195,7 +232,7 @@ class OrdersTab(QWidget):
             
             if not self.all_orders:
                 self.info_label.setText("No orders found in Excel")
-                self.submit_btn.setEnabled(False)
+                self.set_submit_button_enabled(False)
                 self.refresh_btn.setEnabled(False)
                 return
             
@@ -211,7 +248,7 @@ class OrdersTab(QWidget):
             symbol_count = len(self.symbol_data)
             self.info_label.setText(f"Loaded {len(self.all_orders)} orders ({symbol_count} symbols) from Excel")
             self.status_label.setText(f"✓ Ready to submit orders")
-            self.submit_btn.setEnabled(True)
+            self.set_submit_button_enabled(True)
             self.refresh_btn.setEnabled(True)
             
             logger.info(f"Loaded {len(self.all_orders)} {action} orders from Excel")
@@ -280,7 +317,7 @@ class OrdersTab(QWidget):
                 )
                 # Clear the table
                 self.table.setRowCount(0)
-                self.submit_btn.setEnabled(False)
+                self.set_submit_button_enabled(False)
                 self.refresh_btn.setEnabled(False)
                 return
             
@@ -568,7 +605,7 @@ class OrdersTab(QWidget):
         
         try:
             self.status_label.setText("Submitting orders...")
-            self.submit_btn.setEnabled(False)
+            self.set_submit_button_enabled(False)
             
             # Initialize Schwab client
             if not self.schwab_client:
@@ -609,7 +646,7 @@ class OrdersTab(QWidget):
             self.account_names = []
             self.current_action = None
             self.table.setRowCount(0)
-            self.submit_btn.setEnabled(False)
+            self.set_submit_button_enabled(False)
             self.refresh_btn.setEnabled(False)
             self.info_label.setText("Orders submitted. Load new orders from Excel.")
             
@@ -619,5 +656,5 @@ class OrdersTab(QWidget):
             self.status_label.setText(f"❌ Submission failed: {str(e)}")
             QMessageBox.critical(self, "Submission Failed", f"Failed to submit orders:\n\n{str(e)}")
             logger.error(f"Order submission failed: {e}")
-            self.submit_btn.setEnabled(True)
+            self.set_submit_button_enabled(True)
 
