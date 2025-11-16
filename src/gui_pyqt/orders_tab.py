@@ -51,6 +51,33 @@ class OrdersTab(QWidget):
         header = TabTitle("Submit Orders from Excel")
         layout.addWidget(header)
         
+        # Action buttons
+        button_layout = QHBoxLayout()
+        
+        self.load_buy_btn = QPushButton(qta.icon('fa5s.arrow-circle-up', color='green'), " Load BUY Orders")
+        self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
+        button_layout.addWidget(self.load_buy_btn)
+        
+        self.load_sell_btn = QPushButton(qta.icon('fa5s.arrow-circle-down', color='red'), " Load SELL Orders")
+        self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
+        button_layout.addWidget(self.load_sell_btn)
+        
+        self.refresh_btn = QPushButton(qta.icon('fa5s.sync', color='white'), " Refresh from Excel")
+        self.refresh_btn.clicked.connect(self.refresh_from_excel)
+        self.refresh_btn.setEnabled(False)
+        self.refresh_btn.setStyleSheet("QPushButton { background-color: #2196F3; color: white; padding: 8px; }")
+        button_layout.addWidget(self.refresh_btn)
+        
+        button_layout.addStretch()
+        
+        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
+        self.submit_btn.clicked.connect(self.submit_orders)
+        self.submit_btn.setEnabled(False)
+        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
+        button_layout.addWidget(self.submit_btn)
+        
+        layout.addLayout(button_layout)
+
         # Order type and timing selection (on same row)
         order_instructions_layout = QHBoxLayout()
         
@@ -84,34 +111,7 @@ class OrdersTab(QWidget):
         
         # Add the horizontal layout to the vertical layout (only once!)
         layout.addLayout(order_instructions_layout)
-        
-        # Action buttons
-        button_layout = QHBoxLayout()
-        
-        self.load_buy_btn = QPushButton(qta.icon('fa5s.arrow-circle-up', color='green'), " Load BUY Orders")
-        self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
-        button_layout.addWidget(self.load_buy_btn)
-        
-        self.load_sell_btn = QPushButton(qta.icon('fa5s.arrow-circle-down', color='red'), " Load SELL Orders")
-        self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
-        button_layout.addWidget(self.load_sell_btn)
-        
-        self.refresh_btn = QPushButton(qta.icon('fa5s.sync', color='white'), " Refresh from Excel")
-        self.refresh_btn.clicked.connect(self.refresh_from_excel)
-        self.refresh_btn.setEnabled(False)
-        self.refresh_btn.setStyleSheet("QPushButton { background-color: #2196F3; color: white; padding: 8px; }")
-        button_layout.addWidget(self.refresh_btn)
-        
-        button_layout.addStretch()
-        
-        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
-        self.submit_btn.clicked.connect(self.submit_orders)
-        self.submit_btn.setEnabled(False)
-        self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")
-        button_layout.addWidget(self.submit_btn)
-        
-        layout.addLayout(button_layout)
-        
+                
         # Info label
         self.info_label = QLabel("Click 'Load BUY Orders' or 'Load SELL Orders' to read from Excel")
         layout.addWidget(self.info_label)
