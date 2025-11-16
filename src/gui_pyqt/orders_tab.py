@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from loguru import logger
 from collections import defaultdict
+import qtawesome as qta
 
 from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -87,15 +88,15 @@ class OrdersTab(QWidget):
         # Action buttons
         button_layout = QHBoxLayout()
         
-        self.load_buy_btn = QPushButton("📥 Load BUY Orders")
+        self.load_buy_btn = QPushButton(qta.icon('fa5s.arrow-circle-up', color='green'), " Load BUY Orders")
         self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
         button_layout.addWidget(self.load_buy_btn)
         
-        self.load_sell_btn = QPushButton("📥 Load SELL Orders")
+        self.load_sell_btn = QPushButton(qta.icon('fa5s.arrow-circle-down', color='red'), " Load SELL Orders")
         self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
         button_layout.addWidget(self.load_sell_btn)
         
-        self.refresh_btn = QPushButton("🔄 Refresh from Excel")
+        self.refresh_btn = QPushButton(qta.icon('fa5s.sync', color='white'), " Refresh from Excel")
         self.refresh_btn.clicked.connect(self.refresh_from_excel)
         self.refresh_btn.setEnabled(False)
         self.refresh_btn.setStyleSheet("QPushButton { background-color: #2196F3; color: white; padding: 8px; }")
@@ -103,7 +104,7 @@ class OrdersTab(QWidget):
         
         button_layout.addStretch()
         
-        self.submit_btn = QPushButton("✅ Submit Orders")
+        self.submit_btn = QPushButton(qta.icon('fa5s.check-circle', color='lightgreen'), " Submit Orders")
         self.submit_btn.clicked.connect(self.submit_orders)
         self.submit_btn.setEnabled(False)
         self.submit_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; padding: 10px; font-weight: bold; }")

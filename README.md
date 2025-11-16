@@ -93,7 +93,7 @@ shaolin-trading/
 pip install -r requirements.txt
 ```
 
-This includes PyQt6, qt-material (Material Design), xlwings, schwab-py, and all other dependencies.
+This includes PyQt6, qt-material (Material Design), QtAwesome (Font Awesome icons), xlwings, schwab-py, and all other dependencies.
 
 ### 2. Set Up Credentials
 1. Copy `env.template` to `.env`
@@ -129,6 +129,7 @@ Want to change themes or styling?
 - **Custom styling**: See **[STYLING_GUIDE.md](STYLING_GUIDE.md)** for fonts, colors, and more
 - **Spacing system**: See **[SPACING_GUIDE.md](SPACING_GUIDE.md)** for consistent padding and margins
 - **Reusable components**: See **[COMPONENTS_GUIDE.md](COMPONENTS_GUIDE.md)** for DRY component patterns
+- **Icons**: See **[ICONS_GUIDE.md](ICONS_GUIDE.md)** for 10,000+ Font Awesome icons
 
 ## Development Status
 
