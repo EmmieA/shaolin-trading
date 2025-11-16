@@ -8,6 +8,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from loguru import logger
 
+from src.gui_pyqt.components import ChipButton, TabTitle
+
 from src.database.db import OrderDatabase
 
 
@@ -33,7 +35,7 @@ class HistoryTab(QWidget):
         self.setLayout(layout)
         
         # Header
-        header = QLabel("<h2>Order History</h2>")
+        header = TabTitle("Order History")
         layout.addWidget(header)
         
         # Action buttons

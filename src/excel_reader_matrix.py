@@ -338,6 +338,68 @@ class ExcelMatrixReader:
         
         return any(err in value_str for err in error_values)
     
+    def get_account_order(self, sheet_name: str = None) -> List[str]:
+        """
+        Get the account names in the order they appear in the Excel sheet.
+        Useful for maintaining consistent account order across the app.
+        
+        Args:
+            sheet_name: Sheet name (defaults to Config.EXCEL_SHEET_NAME)
+            
+        Returns:
+            List of account names in Excel order
+        """
+        from openpyxl import load_workbook
+        
+        sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        
+        try:
+            wb = load_workbook(self.file_path, data_only=True)
+            sheet = wb[sheet_name]
+            
+            # Read account names from header row
+            account_names = self._read_range_openpyxl(sheet, Config.CELL_ACCOUNTS)
+            
+            wb.close()
+            
+            # Filter out empty/None values
+            return [name for name in account_names if name and str(name).strip()]
+            
+        except Exception as e:
+            logger.error(f"Failed to read account order from Excel: {e}")
+            return []
+    
+    def get_symbol_order(self, sheet_name: str = None) -> List[str]:
+        """
+        Get the stock symbols in the order they appear in the Excel sheet.
+        Useful for maintaining consistent symbol order across the app.
+        
+        Args:
+            sheet_name: Sheet name (defaults to Config.EXCEL_SHEET_NAME)
+            
+        Returns:
+            List of symbols in Excel order (filtered to non-empty)
+        """
+        from openpyxl import load_workbook
+        
+        sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
+        
+        try:
+            wb = load_workbook(self.file_path, data_only=True)
+            sheet = wb[sheet_name]
+            
+            # Read symbols from first column
+            symbols = self._read_range_openpyxl(sheet, Config.CELL_SYMBOLS)
+            
+            wb.close()
+            
+            # Filter out empty/None values
+            return [symbol for symbol in symbols if symbol and str(symbol).strip()]
+            
+        except Exception as e:
+            logger.error(f"Failed to read symbol order from Excel: {e}")
+            return []
+    
     def read_order_data_static(self,
                                sheet_name: str = None,
                                action: str = "BUY",

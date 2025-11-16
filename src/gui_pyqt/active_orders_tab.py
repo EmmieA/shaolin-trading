@@ -41,8 +41,11 @@ class ActiveOrdersTab(QWidget):
         self.db = db
         self.schwab_client = None
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
+        self.account_order = []  # Account names in Excel order for sorting
+        self.symbol_order = []  # Symbol names in Excel order for sorting
         
         self.init_ui()
+        self.load_excel_order()
         self.refresh()
     
     def init_ui(self):
@@ -106,6 +109,19 @@ class ActiveOrdersTab(QWidget):
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
     
+    def load_excel_order(self):
+        """Load account and symbol order from Excel to preserve display order."""
+        try:
+            reader = ExcelMatrixReader(Config.EXCEL_FILE)
+            self.account_order = reader.get_account_order()
+            self.symbol_order = reader.get_symbol_order()
+            logger.info(f"Loaded account order from Excel: {self.account_order}")
+            logger.info(f"Loaded symbol order from Excel: {self.symbol_order}")
+        except Exception as e:
+            logger.warning(f"Could not load order from Excel: {e}")
+            self.account_order = []
+            self.symbol_order = []
+    
     def refresh(self):
         """Refresh active orders from database and display grouped."""
         try:
@@ -136,8 +152,9 @@ class ActiveOrdersTab(QWidget):
                     f"in {total_groups} group{'s' if total_groups != 1 else ''}"
                 )
                 
-                # Create a card for each group
-                for (symbol, action), group_orders in self.order_groups.items():
+                # Create a card for each group (sorted by Excel symbol order)
+                sorted_groups = self._sort_groups_by_symbol_order(self.order_groups)
+                for (symbol, action), group_orders in sorted_groups:
                     self.create_order_group_card(symbol, action, group_orders)
                 
                 # Add stretch at the end to push groups to top
@@ -236,7 +253,10 @@ class ActiveOrdersTab(QWidget):
         details_layout = QVBoxLayout()
         details_layout.setSpacing(8)
         
-        for order in orders:
+        # Sort orders by Excel account order
+        sorted_orders = self._sort_orders_by_account(orders)
+        
+        for order in sorted_orders:
             order_row = self.create_order_detail_row(order)
             details_layout.addLayout(order_row)
         
@@ -271,6 +291,53 @@ class ActiveOrdersTab(QWidget):
         
         # Add the card to the main layout
         self.groups_layout.addWidget(group_box)
+    
+    def _sort_groups_by_symbol_order(self, order_groups):
+        """
+        Sort order groups by symbol according to Excel row order.
+        
+        Args:
+            order_groups: Dict of {(symbol, action): [orders]}
+            
+        Returns:
+            List of ((symbol, action), [orders]) tuples sorted by symbol order from Excel
+        """
+        if not self.symbol_order:
+            # If we don't have the symbol order, return as-is
+            return order_groups.items()
+        
+        # Create a mapping of symbol to its position in Excel
+        symbol_position = {symbol: i for i, symbol in enumerate(self.symbol_order)}
+        
+        # Sort groups: those in symbol_order come first (by position), others at the end
+        def sort_key(item):
+            (symbol, action) = item[0]  # Extract symbol from the key tuple
+            return symbol_position.get(symbol, 999)  # 999 for symbols not in the list
+        
+        return sorted(order_groups.items(), key=sort_key)
+    
+    def _sort_orders_by_account(self, orders):
+        """
+        Sort orders by account name according to Excel column order.
+        
+        Args:
+            orders: List of TrackedOrder objects
+            
+        Returns:
+            List of orders sorted by account order from Excel
+        """
+        if not self.account_order:
+            # If we don't have the account order, return as-is
+            return orders
+        
+        # Create a mapping of account name to its position in Excel
+        account_position = {account: i for i, account in enumerate(self.account_order)}
+        
+        # Sort orders: those in account_order come first (by position), others at the end
+        def sort_key(order):
+            return account_position.get(order.account, 999)  # 999 for accounts not in the list
+        
+        return sorted(orders, key=sort_key)
     
     def create_order_detail_row(self, order) -> QHBoxLayout:
         """
@@ -468,13 +535,17 @@ class ActiveOrdersTab(QWidget):
             new_price = symbol_new_orders[0].limit_price if symbol_new_orders[0].limit_price else \
                         (symbol_new_orders[0].current_price if hasattr(symbol_new_orders[0], 'current_price') else None)
             
+            # Sort orders by Excel account order for consistent display
+            sorted_old_orders = self._sort_orders_by_account(orders)
+            sorted_new_orders = self._sort_orders_by_account(symbol_new_orders)
+            
             comparison = "Old Orders:\n"
-            for order in orders:
+            for order in sorted_old_orders:
                 price_str = f" @ ${order.limit_price:.2f}" if order.limit_price else ""
                 comparison += f"  • {order.account}: {order.quantity} shares{price_str}\n"
             
             comparison += f"\nNew Orders from Excel:\n"
-            for order in symbol_new_orders:
+            for order in sorted_new_orders:
                 price = order.limit_price if order.limit_price else \
                         (order.current_price if hasattr(order, 'current_price') else None)
                 price_str = f" @ ${price:.2f}" if price else ""
