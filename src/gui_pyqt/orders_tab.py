@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
+from PyQt6.QtGui import QColor
 from loguru import logger
 from collections import defaultdict
 import qtawesome as qta
@@ -217,15 +218,15 @@ class OrdersTab(QWidget):
             limit_item = self.table.item(row, 3)
             if limit_item and limit_item.text() != "-":
                 if limit_editable:
-                    # Make editable with white background
+                    # Make editable with teal highlight
                     limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEditable)
-                    limit_item.setBackground(Qt.GlobalColor.white)
-                    limit_item.setForeground(Qt.GlobalColor.black)
+                    limit_item.setBackground(QColor('#0d4d47'))  # Dark teal - editable
+                    limit_item.setForeground(QColor('#14b8a6'))  # Bright teal text
                 else:
-                    # Make read-only with gray background
+                    # Make read-only with dark gray background
                     limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-                    limit_item.setBackground(Qt.GlobalColor.lightGray)
-                    limit_item.setForeground(Qt.GlobalColor.darkGray)
+                    limit_item.setBackground(QColor('#1a1a1a'))  # Very dark gray
+                    limit_item.setForeground(QColor('#666666'))  # Dim gray text
     
     def set_submit_button_enabled(self, enabled: bool):
         """Enable or disable submit button with appropriate icon color."""
