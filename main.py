@@ -132,7 +132,7 @@ def main():
         apply_custom_styles(app)
         
         # Set application-wide font (as fallback)
-        font = QFont("Segoe UI", 10)
+        font = QFont("Segoe UI", 12)
         app.setFont(font)
         
         # Create and show main window
