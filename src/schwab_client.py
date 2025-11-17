@@ -156,10 +156,97 @@ class SchwabClient:
             logger.error(f"Failed to get token expiry: {e}")
             return None
     
+    def get_oauth_url(self) -> str:
+        """
+        Generate OAuth authorization URL for manual authentication.
+        
+        Returns:
+            OAuth URL to display to user
+        """
+        import urllib.parse
+        import secrets
+        
+        # Generate state parameter for security
+        state = secrets.token_urlsafe(16)
+        
+        # Build OAuth URL
+        params = {
+            'response_type': 'code',
+            'client_id': Config.SCHWAB_API_KEY,
+            'redirect_uri': Config.SCHWAB_CALLBACK_URL,
+            'state': state
+        }
+        
+        oauth_url = f"https://api.schwabapi.com/v1/oauth/authorize?{urllib.parse.urlencode(params)}"
+        
+        logger.debug(f"Generated OAuth URL with state: {state}")
+        return oauth_url
+    
+    def complete_oauth_flow(self, callback_url: str) -> bool:
+        """
+        Complete OAuth flow using the callback URL from the browser.
+        
+        Args:
+            callback_url: The full redirect URL from browser (contains auth code)
+        
+        Returns:
+            True if successful, False otherwise
+        """
+        if self.paper_trading:
+            logger.warning("Paper trading mode - no authentication needed")
+            return True
+        
+        try:
+            import urllib.parse
+            
+            # Delete existing token
+            if self.token_path.exists():
+                logger.info(f"Deleting existing token file: {self.token_path}")
+                self.token_path.unlink()
+            
+            # Parse callback URL to extract auth code
+            parsed = urllib.parse.urlparse(callback_url)
+            params = urllib.parse.parse_qs(parsed.query)
+            
+            if 'code' not in params:
+                raise ValueError("No authorization code found in callback URL")
+            
+            auth_code = params['code'][0]
+            logger.info(f"Extracted authorization code from callback URL")
+            
+            # Exchange auth code for token
+            logger.info("Exchanging authorization code for access token...")
+            self.client = auth.client_from_access_functions(
+                api_key=Config.SCHWAB_API_KEY,
+                app_secret=Config.SCHWAB_API_SECRET,
+                callback_url=Config.SCHWAB_CALLBACK_URL,
+                token_path=str(self.token_path),
+                asyncio=False
+            )
+            
+            # Manually fetch token using auth code
+            self.client = auth.client_from_received_code(
+                api_key=Config.SCHWAB_API_KEY,
+                app_secret=Config.SCHWAB_API_SECRET,
+                callback_url=Config.SCHWAB_CALLBACK_URL,
+                received_code=auth_code,
+                token_path=str(self.token_path)
+            )
+            
+            logger.info(f"Authentication successful (token saved to {self.token_path})")
+            return True
+            
+        except Exception as e:
+            logger.error(f"OAuth flow completion failed: {e}")
+            raise
+    
     def force_reauthenticate(self):
         """
         Force re-authentication by deleting token and running OAuth flow.
         This is useful when the refresh token expires.
+        
+        NOTE: This method is for command-line use only. GUI apps should use
+        get_oauth_url() and complete_oauth_flow() instead.
         """
         if self.paper_trading:
             logger.warning("Paper trading mode - no authentication needed")
@@ -171,7 +258,7 @@ class SchwabClient:
                 logger.info(f"Deleting existing token file: {self.token_path}")
                 self.token_path.unlink()
             
-            # Run authentication flow
+            # Run authentication flow (command-line only)
             logger.info("Initiating OAuth flow for re-authentication...")
             logger.warning("A browser window will open for Schwab authentication...")
             

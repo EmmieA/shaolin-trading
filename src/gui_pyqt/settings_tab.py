@@ -3,13 +3,14 @@ Settings tab - configuration and preferences.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea
+    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea, QDialog
 )
 from PyQt6.QtCore import Qt
 from pathlib import Path
 from loguru import logger
 
 from config import Config
+from src.gui_pyqt.oauth_dialog import OAuthDialog
 
 
 class SettingsTab(QWidget):
@@ -263,7 +264,7 @@ class SettingsTab(QWidget):
             self.token_expiry_label.setStyleSheet("font-weight: bold; color: red;")
     
     def reauthenticate(self):
-        """Force re-authentication with Schwab."""
+        """Force re-authentication with Schwab using GUI OAuth flow."""
         if not self.schwab_client:
             QMessageBox.warning(
                 self,
@@ -293,21 +294,38 @@ class SettingsTab(QWidget):
             return
         
         try:
-            self.status_label.setText("Re-authenticating...")
+            self.status_label.setText("Generating OAuth URL...")
             logger.info("User initiated re-authentication from Settings")
             
-            # Force re-authentication
-            self.schwab_client.force_reauthenticate()
+            # Get OAuth URL
+            oauth_url = self.schwab_client.get_oauth_url()
             
-            # Refresh token display
-            self.refresh_token_info()
+            # Show OAuth dialog
+            dialog = OAuthDialog(oauth_url, self)
+            result = dialog.exec()
             
-            self.status_label.setText("✅ Re-authentication successful!")
-            QMessageBox.information(
-                self,
-                "Success",
-                "Re-authentication successful!\n\nYour new token is valid for 7 days."
-            )
+            if result == QDialog.DialogCode.Accepted:
+                callback_url = dialog.get_callback_url()
+                
+                if callback_url:
+                    self.status_label.setText("Exchanging authorization code for token...")
+                    
+                    # Complete OAuth flow
+                    self.schwab_client.complete_oauth_flow(callback_url)
+                    
+                    # Refresh token display
+                    self.refresh_token_info()
+                    
+                    self.status_label.setText("✅ Re-authentication successful!")
+                    QMessageBox.information(
+                        self,
+                        "Success",
+                        "Re-authentication successful!\n\nYour new token is valid for 7 days."
+                    )
+                else:
+                    self.status_label.setText("❌ No callback URL provided")
+            else:
+                self.status_label.setText("Re-authentication cancelled")
             
         except Exception as e:
             logger.error(f"Re-authentication failed: {e}")
