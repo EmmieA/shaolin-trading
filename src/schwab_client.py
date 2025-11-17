@@ -3,7 +3,10 @@ Schwab API client wrapper.
 """
 import os
 from typing import List, Dict, Any, Optional
+from pathlib import Path
 from loguru import logger
+import schwab
+from schwab import auth
 
 from src.utils.validator import Order
 from config import Config
@@ -65,35 +68,50 @@ class SchwabClient:
         """
         self.paper_trading = paper_trading if paper_trading is not None else Config.PAPER_TRADING
         self.client = None
+        self.token_path = Path("tokens") / "schwab_token.json"
+        self.token_path.parent.mkdir(exist_ok=True)
         
         logger.info(f"Initializing Schwab client (paper_trading={self.paper_trading})")
     
     def authenticate(self):
         """
-        Authenticate with Schwab API.
+        Authenticate with Schwab API using OAuth2 flow.
         
-        This will vary depending on the library:
-        - schwab-py uses OAuth2 flow
-        - Others may use different methods
+        If token file exists, loads from file.
+        Otherwise, initiates OAuth flow requiring browser authentication.
         """
         if self.paper_trading:
             logger.warning("PAPER TRADING MODE - Orders will not be executed")
             return True
         
         try:
-            # TODO: Implement actual authentication based on chosen library
-            # Example for schwab-py:
-            # from schwab import auth, client
-            # self.client = auth.client_from_token_file(
-            #     token_path=Config.TOKEN_PATH,
-            #     api_key=Config.SCHWAB_API_KEY
-            # )
+            # Try to load existing token
+            if self.token_path.exists():
+                logger.info(f"Loading Schwab token from {self.token_path}")
+                self.client = auth.client_from_token_file(
+                    token_path=str(self.token_path),
+                    api_key=Config.SCHWAB_API_KEY,
+                    app_secret=Config.SCHWAB_API_SECRET
+                )
+                logger.info("Schwab API authentication successful (from token file)")
+            else:
+                # First time authentication - requires browser
+                logger.info("No token file found - initiating OAuth flow")
+                logger.warning("A browser window will open for Schwab authentication...")
+                
+                self.client = auth.client_from_manual_flow(
+                    api_key=Config.SCHWAB_API_KEY,
+                    app_secret=Config.SCHWAB_API_SECRET,
+                    callback_url=Config.SCHWAB_CALLBACK_URL,
+                    token_path=str(self.token_path)
+                )
+                logger.info(f"Schwab API authentication successful (token saved to {self.token_path})")
             
-            logger.info("Schwab API authentication successful")
             return True
             
         except Exception as e:
             logger.error(f"Schwab authentication failed: {e}")
+            logger.error("Make sure SCHWAB_API_KEY and SCHWAB_API_SECRET are set correctly")
             raise
     
     def submit_orders(self, orders: List[Order]) -> Dict[str, Any]:
@@ -113,25 +131,66 @@ class SchwabClient:
             return self._simulate_orders(orders)
         
         try:
-            # TODO: Implement actual order submission
-            # This will depend on the chosen API library
+            results = []
             
-            # Example structure for schwab-py:
-            # results = []
-            # for order in orders:
-            #     order_spec = self._build_order_spec(order)
-            #     response = self.client.place_order(order.account, order_spec)
-            #     results.append(response)
+            for order in orders:
+                # Get account hash for this account
+                account_hash = get_account_hash(order.account)
+                if not account_hash:
+                    error_msg = f"No account hash found for account: {order.account}"
+                    logger.error(error_msg)
+                    raise ValueError(error_msg)
+                
+                # Build Schwab order spec
+                order_spec = self._build_order_spec(order)
+                
+                logger.info(
+                    f"Submitting order: {order.action} {order.quantity} {order.symbol} "
+                    f"in {order.account} ({order.order_type} @ {order.duration})"
+                )
+                
+                # Submit order to Schwab
+                response = self.client.place_order(
+                    account_hash=account_hash,
+                    order_spec=order_spec
+                )
+                
+                # Extract order ID from response headers
+                order_id = None
+                if response.status_code == 201:  # Created
+                    location = response.headers.get('Location', '')
+                    if location:
+                        # Extract order ID from location header
+                        order_id = location.split('/')[-1]
+                    
+                    logger.info(f"Order submitted successfully - Order ID: {order_id}")
+                    results.append({
+                        'order': order,
+                        'order_id': order_id,
+                        'status': 'SUBMITTED',
+                        'response_code': response.status_code
+                    })
+                else:
+                    logger.error(f"Order submission failed - Status: {response.status_code}")
+                    results.append({
+                        'order': order,
+                        'order_id': None,
+                        'status': 'FAILED',
+                        'response_code': response.status_code,
+                        'error': response.text
+                    })
             
-            logger.info(f"Successfully submitted {len(orders)} orders to Schwab")
+            success_count = sum(1 for r in results if r['status'] == 'SUBMITTED')
+            logger.info(f"Successfully submitted {success_count}/{len(orders)} orders to Schwab")
+            
             return {
-                'status': 'success',
-                'orders_submitted': len(orders),
-                'results': []
+                'status': 'success' if success_count == len(orders) else 'partial',
+                'orders_submitted': success_count,
+                'results': results
             }
             
         except Exception as e:
-            logger.error(f"Order submission failed: {e}")
+            logger.exception(f"Order submission failed: {e}")
             raise
     
     def _simulate_orders(self, orders: List[Order]) -> Dict[str, Any]:
@@ -168,52 +227,147 @@ class SchwabClient:
     
     def _build_order_spec(self, order: Order) -> Dict[str, Any]:
         """
-        Build order specification for API.
+        Build order specification for Schwab API.
         
         Args:
             order: Order object
         
         Returns:
-            API-compatible order specification
+            Schwab API-compatible order specification
         """
-        # This will depend on the API library's format
-        # Placeholder implementation
-        return {
-            'orderType': order.order_type,
-            'session': 'NORMAL',
-            'duration': 'DAY',
-            'orderStrategyType': 'SINGLE',
-            'orderLegCollection': [
-                {
-                    'instruction': order.action,
-                    'quantity': order.quantity,
-                    'instrument': {
-                        'symbol': order.symbol,
-                        'assetType': 'EQUITY'
-                    }
-                }
-            ]
+        from schwab.orders.equities import equity_buy_market, equity_buy_limit, equity_sell_market, equity_sell_limit
+        from schwab.orders.common import Duration, Session, OrderType
+        
+        # Map duration string to schwab-py Duration enum
+        duration_map = {
+            'DAY': Duration.DAY,
+            'GTC': Duration.GOOD_TILL_CANCEL,
+            'GTC_EXT': Duration.GOOD_TILL_CANCEL,  # Extended hours
+            'EXT': Duration.DAY,  # Extended session
+            'EXTO': Duration.DAY,  # Extended session only
+            'GTC_EXTO': Duration.GOOD_TILL_CANCEL,  # GTC extended only
+            'AM': Duration.DAY,  # AM session
+            'PM': Duration.DAY,  # PM session
         }
+        
+        duration = duration_map.get(order.duration, Duration.DAY)
+        
+        # Build order based on type and action
+        order_spec = None
+        
+        if order.order_type == 'MARKET':
+            if order.action == 'BUY':
+                order_spec = equity_buy_market(order.symbol, order.quantity)
+            else:  # SELL
+                order_spec = equity_sell_market(order.symbol, order.quantity)
+                
+        elif order.order_type == 'LIMIT':
+            if not order.limit_price:
+                raise ValueError(f"LIMIT order requires limit_price for {order.symbol}")
+            
+            if order.action == 'BUY':
+                order_spec = equity_buy_limit(order.symbol, order.quantity, order.limit_price)
+            else:  # SELL
+                order_spec = equity_sell_limit(order.symbol, order.quantity, order.limit_price)
+        
+        elif order.order_type == 'STOP':
+            if not order.stop_price:
+                raise ValueError(f"STOP order requires stop_price for {order.symbol}")
+            
+            # Build stop order manually
+            order_spec = {
+                'orderType': 'STOP',
+                'session': 'NORMAL',
+                'duration': duration.value,
+                'orderStrategyType': 'SINGLE',
+                'stopPrice': order.stop_price,
+                'orderLegCollection': [
+                    {
+                        'instruction': 'BUY' if order.action == 'BUY' else 'SELL',
+                        'quantity': order.quantity,
+                        'instrument': {
+                            'symbol': order.symbol,
+                            'assetType': 'EQUITY'
+                        }
+                    }
+                ]
+            }
+            
+        elif order.order_type == 'STOP_LIMIT':
+            if not order.stop_price or not order.limit_price:
+                raise ValueError(f"STOP_LIMIT order requires both stop_price and limit_price for {order.symbol}")
+            
+            # Build stop-limit order manually
+            order_spec = {
+                'orderType': 'STOP_LIMIT',
+                'session': 'NORMAL',
+                'duration': duration.value,
+                'orderStrategyType': 'SINGLE',
+                'stopPrice': order.stop_price,
+                'price': order.limit_price,
+                'orderLegCollection': [
+                    {
+                        'instruction': 'BUY' if order.action == 'BUY' else 'SELL',
+                        'quantity': order.quantity,
+                        'instrument': {
+                            'symbol': order.symbol,
+                            'assetType': 'EQUITY'
+                        }
+                    }
+                ]
+            }
+        else:
+            raise ValueError(f"Unsupported order type: {order.order_type}")
+        
+        # If we used the helper functions, set the duration
+        if order_spec and isinstance(order_spec, dict):
+            order_spec['duration'] = duration.value
+            
+            # Handle extended hours sessions
+            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
+                order_spec['session'] = 'SEAMLESS'  # Extended hours
+            elif order.duration == 'AM':
+                order_spec['session'] = 'AM'
+            elif order.duration == 'PM':
+                order_spec['session'] = 'PM'
+            else:
+                order_spec['session'] = 'NORMAL'
+        
+        logger.debug(f"Built order spec for {order.symbol}: {order_spec}")
+        return order_spec
     
-    def get_account_info(self, account_id: str) -> Dict[str, Any]:
+    def get_account_info(self, account_hash: str) -> Dict[str, Any]:
         """
-        Get account information.
+        Get account information from Schwab.
         
         Args:
-            account_id: Account identifier
+            account_hash: Schwab account hash
         
         Returns:
             Account information
         """
         if self.paper_trading:
-            return {'account_id': account_id, 'status': 'SIMULATED'}
+            return {'account_hash': account_hash, 'status': 'SIMULATED'}
         
-        # TODO: Implement actual account info retrieval
-        return {}
+        try:
+            response = self.client.get_account(
+                account_hash=account_hash,
+                fields=self.client.Account.Fields.POSITIONS
+            )
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                logger.error(f"Failed to get account info: {response.status_code}")
+                return {}
+                
+        except Exception as e:
+            logger.error(f"Error getting account info: {e}")
+            return {}
     
     def get_quote(self, symbol: str) -> Dict[str, Any]:
         """
-        Get current quote for a symbol.
+        Get current quote for a symbol from Schwab.
         
         Args:
             symbol: Stock symbol
@@ -228,23 +382,56 @@ class SchwabClient:
                 'status': 'SIMULATED'
             }
         
-        # TODO: Implement actual quote retrieval
-        return {}
+        try:
+            response = self.client.get_quote(symbol)
+            
+            if response.status_code == 200:
+                return response.json()
+            else:
+                logger.error(f"Failed to get quote for {symbol}: {response.status_code}")
+                return {}
+                
+        except Exception as e:
+            logger.error(f"Error getting quote for {symbol}: {e}")
+            return {}
     
-    def validate_accounts(self, account_ids: List[str]) -> bool:
+    def validate_accounts(self, account_names: List[str]) -> bool:
         """
-        Validate that accounts exist and are accessible.
+        Validate that accounts exist and are accessible via Schwab API.
         
         Args:
-            account_ids: List of account IDs to validate
+            account_names: List of account names to validate
         
         Returns:
-            True if all accounts valid
+            True if all accounts valid, False otherwise
         """
         if self.paper_trading:
-            logger.info(f"Skipping account validation (paper trading): {account_ids}")
+            logger.info(f"Skipping account validation (paper trading): {account_names}")
             return True
         
-        # TODO: Implement actual account validation
-        return True
+        try:
+            # Get all account hashes
+            for account_name in account_names:
+                account_hash = get_account_hash(account_name)
+                
+                if not account_hash:
+                    logger.error(f"No account hash configured for account: {account_name}")
+                    logger.error(f"Add ACCOUNT_HASH_{account_name.upper()}=<hash> to .env file")
+                    return False
+                
+                # Try to fetch account info to validate
+                logger.info(f"Validating account: {account_name} (hash: {account_hash[:8]}...)")
+                response = self.client.get_account(account_hash)
+                
+                if response.status_code != 200:
+                    logger.error(f"Failed to validate account {account_name}: Status {response.status_code}")
+                    return False
+                
+                logger.info(f"Account {account_name} validated successfully")
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"Account validation failed: {e}")
+            return False
 
