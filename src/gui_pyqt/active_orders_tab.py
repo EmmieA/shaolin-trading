@@ -4,7 +4,7 @@ Displays orders grouped by symbol and action (BUY/SELL).
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, 
-    QMessageBox, QScrollArea, QFrame, QGroupBox
+    QMessageBox, QScrollArea, QFrame, QGroupBox, QComboBox
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QFont
@@ -43,6 +43,7 @@ class ActiveOrdersTab(QWidget):
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
+        self.duration_combos = {}  # Will store {(symbol, action): QComboBox}
         
         self.init_ui()
         self.load_excel_order()
@@ -178,6 +179,9 @@ class ActiveOrdersTab(QWidget):
             item = self.groups_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        
+        # Clear the duration combo box references
+        self.duration_combos.clear()
     
     def create_order_group_card(self, symbol: str, action: str, orders: list):
         """
@@ -269,6 +273,22 @@ class ActiveOrdersTab(QWidget):
         
         # Action buttons row
         actions_layout = QHBoxLayout()
+        
+        # Duration combo box (for Cancel & Replace)
+        duration_label = QLabel("Duration:")
+        duration_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
+        actions_layout.addWidget(duration_label)
+        
+        duration_combo = QComboBox()
+        duration_combo.addItems(['DAY', 'GTC', 'GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO', 'AM', 'PM'])
+        duration_combo.setCurrentText(orders[0].duration)  # Set to current duration
+        duration_combo.setMinimumWidth(120)
+        actions_layout.addWidget(duration_combo)
+        
+        # Store reference to combo box for this group
+        self.duration_combos[(symbol, action)] = duration_combo
+        
+        actions_layout.addSpacing(20)  # Add space between combo and buttons
         
         # Cancel All button
         cancel_all_btn = OutlinedButton(
@@ -503,9 +523,18 @@ class ActiveOrdersTab(QWidget):
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_BUY if action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
             
-            # Get order type and duration from first existing order (maintain same settings)
+            # Get order type from first existing order
             order_type = orders[0].order_type
-            duration = orders[0].duration
+            
+            # Get duration from the combo box for this group
+            duration_combo = self.duration_combos.get((symbol, action))
+            if duration_combo:
+                duration = duration_combo.currentText()
+                logger.info(f"Using selected duration: {duration}")
+            else:
+                # Fallback to existing order's duration if combo not found
+                duration = orders[0].duration
+                logger.warning(f"Duration combo not found, using existing: {duration}")
             
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
