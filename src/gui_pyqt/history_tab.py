@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from loguru import logger
 
 from src.gui_pyqt.components import ChipButton, TabTitle
+from src.gui_pyqt.spacing import add_vertical_spacer
 
 from src.database.db import OrderDatabase
 
@@ -53,6 +54,9 @@ class HistoryTab(QWidget):
         button_layout.addStretch()
         
         layout.addLayout(button_layout)
+
+        # Add spacing below button row using spacing system
+        add_vertical_spacer(layout, "lg")  # 24px space
         
         # Info label
         self.info_label = QLabel("All orders (most recent first)")
