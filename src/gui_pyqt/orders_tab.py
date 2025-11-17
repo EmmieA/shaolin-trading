@@ -749,9 +749,16 @@ class OrdersTab(QWidget):
             # Submit orders
             result = self.schwab_client.submit_orders(orders_to_submit)
             
-            # Save to database
-            for order in orders_to_submit:
-                logger.info(f"Saving order to database: {order.symbol} - order_type='{order.order_type}', duration='{order.duration}'")
+            # Check if submission failed
+            if result.get('status') not in ['success', 'simulated']:
+                raise Exception(result.get('message', 'Unknown error'))
+            
+            # Save to database with Schwab order IDs
+            for order_result in result.get('results', []):
+                order = order_result['order']
+                schwab_order_id = order_result.get('order_id')
+                
+                logger.info(f"Saving order to database: {order.symbol} - order_type='{order.order_type}', duration='{order.duration}', schwab_id={schwab_order_id}")
                 tracked_order = TrackedOrder(
                     account=order.account,
                     symbol=order.symbol,
@@ -761,7 +768,8 @@ class OrdersTab(QWidget):
                     limit_price=order.limit_price,
                     stop_price=order.stop_price,
                     duration=order.duration,
-                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED
+                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
+                    schwab_order_id=schwab_order_id
                 )
                 self.db.add_order(tracked_order)
             

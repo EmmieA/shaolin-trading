@@ -481,7 +481,7 @@ class ActiveOrdersTab(QWidget):
             
             for order in orders:
                 # Call Schwab API to cancel the order
-                success = self.schwab_client.cancel_order(order.account, order.order_id)
+                success = self.schwab_client.cancel_order(order.account, order.schwab_order_id)
                 
                 if success:
                     # Update database
@@ -623,7 +623,7 @@ class ActiveOrdersTab(QWidget):
             self.status_label.setText("Cancelling old orders...")
             cancel_failed = []
             for order in orders:
-                success = self.schwab_client.cancel_order(order.account, order.order_id)
+                success = self.schwab_client.cancel_order(order.account, order.schwab_order_id)
                 if success:
                     self.db.update_order_status(order.id, OrderStatus.CANCELLED)
                     logger.info(f"Cancelled order {order.id} via API")
@@ -678,7 +678,7 @@ class ActiveOrdersTab(QWidget):
                     stop_price=order.stop_price,
                     duration=order.duration,
                     status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
-                    order_id=schwab_order_id
+                    schwab_order_id=schwab_order_id
                 )
                 new_order_id = self.db.add_order(tracked_order)
                 
