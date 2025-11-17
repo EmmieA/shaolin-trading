@@ -85,8 +85,12 @@ class SchwabClient:
         If token file exists, loads from file.
         Otherwise, returns False (user should authenticate via Settings tab).
         
+        IMPORTANT: This method will NOT trigger interactive OAuth flows.
+        If the token is expired or invalid, it returns False and the user
+        must re-authenticate via the Settings tab.
+        
         Returns:
-            True if authenticated, False if no token exists
+            True if authenticated, False if no token exists or token is expired
         """
         if self.paper_trading:
             logger.warning("PAPER TRADING MODE - Orders will not be executed")
@@ -96,13 +100,23 @@ class SchwabClient:
             # Try to load existing token
             if self.token_path.exists():
                 logger.info(f"Loading Schwab token from {self.token_path}")
-                self.client = auth.client_from_token_file(
-                    token_path=str(self.token_path),
-                    api_key=Config.SCHWAB_API_KEY,
-                    app_secret=Config.SCHWAB_API_SECRET
-                )
-                logger.info("Schwab API authentication successful (from token file)")
-                return True
+                
+                # Prevent schwab-py from triggering interactive OAuth flows
+                # by catching any exceptions that occur during token loading
+                try:
+                    self.client = auth.client_from_token_file(
+                        token_path=str(self.token_path),
+                        api_key=Config.SCHWAB_API_KEY,
+                        app_secret=Config.SCHWAB_API_SECRET
+                    )
+                    logger.info("Schwab API authentication successful (from token file)")
+                    return True
+                except Exception as token_error:
+                    # Token is likely expired or invalid
+                    logger.warning(f"Token file exists but failed to load: {token_error}")
+                    logger.warning("Token may be expired - please re-authenticate via Settings tab")
+                    self.client = None
+                    return False
             else:
                 # No token file - user needs to authenticate via Settings tab
                 logger.warning("No token file found - authentication required")

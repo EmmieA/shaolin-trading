@@ -44,10 +44,13 @@ class MainWindow(QMainWindow):
             if self.authenticated:
                 logger.info("Schwab client authenticated successfully")
             else:
-                logger.warning("No authentication token found - please authenticate via Settings tab")
+                logger.warning("Authentication required - please use Settings tab to authenticate")
+                # Show notification about authentication needed (non-blocking)
+                self.auth_needed = True  # Flag for showing message after UI is set up
         except Exception as e:
             logger.error(f"Failed to authenticate Schwab client: {e}")
             logger.warning("App will continue in limited mode - order submission may fail")
+            self.auth_needed = True
         
         # Setup UI
         self.setWindowTitle("Shaolin Trading - Portfolio Manager")
@@ -183,64 +186,54 @@ class MainWindow(QMainWindow):
     
     def handle_401_error(self):
         """
-        Handle 401 authentication errors by prompting user to re-authenticate.
+        Handle 401 authentication errors by directing user to Settings tab.
+        
+        This method shows a dialog and switches to the Settings tab where
+        the user can use the GUI-based re-authentication button.
         
         Returns:
-            True if user re-authenticated successfully, False otherwise
+            False (user needs to manually re-authenticate via Settings)
         """
-        logger.warning("401 error detected - token may be expired")
+        logger.warning("401 error detected - token expired or invalid")
         
-        reply = QMessageBox.question(
+        reply = QMessageBox.warning(
             self,
             "Authentication Expired",
-            "Your Schwab session has expired.\n\n"
-            "Would you like to re-authenticate now?\n\n"
-            "(A browser window will open for Schwab login)",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            "Your Schwab session has expired and needs to be renewed.\n\n"
+            "You'll be directed to the Settings tab to re-authenticate.\n\n"
+            "Click 'Re-authenticate with Schwab' button in Settings.",
+            QMessageBox.StandardButton.Ok
         )
         
-        if reply != QMessageBox.StandardButton.Yes:
-            return False
+        # Switch to Settings tab
+        settings_tab_index = self.tabs.indexOf(self.settings_tab)
+        if settings_tab_index >= 0:
+            self.tabs.setCurrentIndex(settings_tab_index)
+            logger.info("Switched to Settings tab for re-authentication")
         
-        try:
-            # Force re-authentication
-            self.schwab_client.force_reauthenticate()
-            
-            # Refresh token display in Settings tab if visible
-            if hasattr(self.settings_tab, 'refresh_token_info'):
-                self.settings_tab.refresh_token_info()
-            
-            QMessageBox.information(
-                self,
-                "Success",
-                "Re-authentication successful!\n\nPlease try your action again."
-            )
-            return True
-            
-        except Exception as e:
-            logger.error(f"Re-authentication failed: {e}")
-            QMessageBox.critical(
-                self,
-                "Re-authentication Failed",
-                f"Failed to re-authenticate:\n\n{str(e)}\n\n"
-                f"You may need to check your API credentials in the .env file."
-            )
-            return False
+        # Refresh token display to show expiration
+        if hasattr(self.settings_tab, 'refresh_token_info'):
+            self.settings_tab.refresh_token_info()
+        
+        return False
     
     def show_auth_needed_message(self):
         """Show message informing user that authentication is needed."""
         reply = QMessageBox.warning(
             self,
             "Authentication Required",
-            "No Schwab authentication token found.\n\n"
+            "No Schwab authentication token found or token is expired.\n\n"
             "To submit or cancel orders, you need to authenticate with Schwab.\n\n"
             "Would you like to go to the Settings tab to authenticate now?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         
         if reply == QMessageBox.StandardButton.Yes:
-            # Switch to Settings tab (tab index 3)
-            self.tabs.setCurrentIndex(3)
+            # Switch to Settings tab
+            settings_tab_index = self.tabs.indexOf(self.settings_tab)
+            if settings_tab_index >= 0:
+                self.tabs.setCurrentIndex(settings_tab_index)
+                logger.info("User switched to Settings tab for authentication")
     
     def closeEvent(self, event):
         """Handle window close event."""
