@@ -6,7 +6,7 @@ This bundles the entire application into a standalone executable.
 To build:
     pyinstaller shaolin_trading.spec
 
-Output will be in: dist/ShaolинTrading/
+Output will be in: dist/ShaolinTrading/
 """
 
 import sys
@@ -85,7 +85,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='ShaolинTrading',
+    name='ShaolinTrading',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

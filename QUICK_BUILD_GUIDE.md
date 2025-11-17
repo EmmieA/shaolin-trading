@@ -18,7 +18,7 @@ pyinstaller shaolin_trading.spec
 python create_deployment_package.py
 ```
 
-✅ Result: `ShaolînTrading_Deployment_YYYYMMDD_HHMMSS.zip`
+✅ Result: `ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip`
 
 ### Transfer:
 
@@ -26,13 +26,13 @@ Copy the ZIP file to target computer via USB/network/cloud.
 
 ### On Target Computer (Installing):
 
-1. Extract ZIP to `C:\ShaolînTrading\` (or wherever)
+1. Extract ZIP to `C:\ShaolinTrading\` (or wherever)
 2. Copy `env.template` to `.env`
 3. Edit `.env`:
    - Add Schwab API credentials
    - Set Excel file path
    - Set `PAPER_TRADING=True`
-4. Double-click `ShaolînTrading.exe`
+4. Double-click `ShaolinTrading.exe`
 5. Settings tab → Authenticate with Schwab
 6. Orders tab → Load Buy Orders → Submit
 
@@ -76,10 +76,10 @@ CELL_CURRENT_PRICE=D2:D50
 ## 📊 Build Output
 
 After building:
-- `dist/ShaolînTrading/` - The built application
+- `dist/ShaolinTrading/` - The built application
 - `build/` - Temp files (can delete)
 - `*.spec` - Build configuration
-- `ShaolînTrading_Deployment_*.zip` - Ready to deploy
+- `ShaolinTrading_Deployment_*.zip` - Ready to deploy
 
 ---
 

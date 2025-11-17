@@ -29,9 +29,9 @@ def test_build():
     warnings = []
     
     # Check if dist folder exists
-    dist_folder = Path("dist/ShaolînTrading")
+    dist_folder = Path("dist/ShaolinTrading")
     if not dist_folder.exists():
-        errors.append("❌ Build folder not found: dist/ShaolînTrading/")
+        errors.append("❌ Build folder not found: dist/ShaolinTrading/")
         errors.append("   Run: pyinstaller shaolin_trading.spec")
         print_results(errors, warnings)
         return False
@@ -39,9 +39,9 @@ def test_build():
     print("✅ Build folder found")
     
     # Check for executable
-    exe_path = dist_folder / "ShaolînTrading.exe"
+    exe_path = dist_folder / "ShaolinTrading.exe"
     if not exe_path.exists():
-        errors.append("❌ Executable not found: ShaolînTrading.exe")
+        errors.append("❌ Executable not found: ShaolinTrading.exe")
     else:
         print("✅ Executable found")
         size_mb = exe_path.stat().st_size / (1024 * 1024)

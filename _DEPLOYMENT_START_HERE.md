@@ -39,7 +39,7 @@ This will:
 3. Test the build
 4. Create a deployment ZIP file
 
-**Output:** `ShaolînTrading_Deployment_YYYYMMDD_HHMMSS.zip`
+**Output:** `ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip`
 
 ### Step 2: Transfer to Husband's Laptop
 
@@ -52,13 +52,13 @@ Copy the ZIP file via:
 
 The ZIP file contains `INSTALLATION_INSTRUCTIONS.txt` with everything he needs:
 
-1. Extract ZIP to a folder (like `C:\ShaolînTrading\`)
-2. Copy `env.template` to `.env`
-3. Edit `.env` with his settings:
+1. Extract ZIP to a folder (like `C:\ShaolinTrading\`)
+   2. Copy `env.template` to `.env`
+   3. Edit `.env` with his settings:
    - Schwab API credentials
    - Excel file path
    - Cell ranges
-4. Double-click `ShaolînTrading.exe`
+4. Double-click `ShaolinTrading.exe`
 5. Authenticate with Schwab
 6. Start trading!
 

@@ -150,7 +150,7 @@ Here's the entire process from code to deployment:
 │  2. Read INSTALLATION_INSTRUCTIONS.txt         │
 │  3. Create .env file from template             │
 │  4. Configure settings                         │
-│  5. Run ShaolînTrading.exe                     │
+│  5. Run ShaolinTrading.exe                     │
 │  6. Authenticate with Schwab                   │
 │  7. Test with paper trading                    │
 │  8. Go live when ready                         │
@@ -270,7 +270,7 @@ hiddenimports=[
 In `shaolin_trading.spec`:
 
 ```python
-name='YourNewName',  # Change from 'ShaolînTrading'
+name='YourNewName',  # Change from 'ShaolinTrading'
 ```
 
 ### Adding an Icon
@@ -328,7 +328,7 @@ Add missing module to `hiddenimports` in `shaolin_trading.spec`
 ### "Exe crashes immediately"
 
 1. Run `test_build.py` to check structure
-2. Test locally in `dist/ShaolînTrading/`
+2. Test locally in `dist/ShaolinTrading/`
 3. Check if antivirus is blocking
 4. Review PyInstaller warnings
 

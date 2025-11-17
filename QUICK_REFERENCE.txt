@@ -14,7 +14,7 @@
 
   3. Wait for ZIP file to be created
 
-  4. Note the filename: ShaolînTrading_Deployment_YYYYMMDD_HHMMSS.zip
+  4. Note the filename: ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip
 
 ═══════════════════════════════════════════════════════════════════════════
   TRANSFER
@@ -29,7 +29,7 @@
   ON TARGET MACHINE (Installing)
 ═══════════════════════════════════════════════════════════════════════════
 
-  1. Extract ZIP to: C:\ShaolînTrading\
+  1. Extract ZIP to: C:\ShaolinTrading\
 
   2. Copy env.template → .env
 
@@ -39,7 +39,7 @@
      - EXCEL_FILE_PATH=C:/path/to/file.xlsx
      - PAPER_TRADING=True
 
-  4. Double-click: ShaolînTrading.exe
+  4. Double-click: ShaolinTrading.exe
 
   5. Settings tab → Authenticate with Schwab
 
@@ -68,10 +68,10 @@
   IMPORTANT PATHS
 ═══════════════════════════════════════════════════════════════════════════
 
-  Logs:      C:\ShaolînTrading\logs\
-  Config:    C:\ShaolînTrading\.env
-  Tokens:    C:\ShaolînTrading\tokens\
-  Database:  C:\ShaolînTrading\data\
+  Logs:      C:\ShaolinTrading\logs\
+  Config:    C:\ShaolinTrading\.env
+  Tokens:    C:\ShaolinTrading\tokens\
+  Database:  C:\ShaolinTrading\data\
 
 ═══════════════════════════════════════════════════════════════════════════
   SAFETY CHECKLIST

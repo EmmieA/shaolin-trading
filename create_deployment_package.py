@@ -21,7 +21,7 @@ def create_deployment_package():
     print("Creating Shaolin Trading deployment package...")
     
     # Paths
-    dist_folder = Path("dist/ShaolинTrading")
+    dist_folder = Path("dist/ShaolinTrading")
     package_folder = Path("ShaolինTrading_Package")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     zip_name = f"ShaolινTrading_Deployment_{timestamp}.zip"
@@ -61,14 +61,14 @@ def create_deployment_package():
 
 ## Quick Start
 
-1. **Extract this folder** to a location on your computer (e.g., `C:\\Users\\YourName\\ShaolînTrading\\`)
+1. **Extract this folder** to a location on your computer (e.g., `C:\\Users\\YourName\\ShaolinTrading\\`)
 
 2. **Configure the application:**
    - Copy `env.template` to `.env`
    - Edit `.env` with your settings (see Configuration section below)
 
 3. **Run the application:**
-   - Double-click `ShaolînTrading.exe`
+   - Double-click `ShaolinTrading.exe`
 
 ## Configuration
 
@@ -127,7 +127,7 @@ PAPER_TRADING=False
 
 ## First Run
 
-1. Double-click `ShaolînTrading.exe`
+1. Double-click `ShaolinTrading.exe`
 2. Go to the **Settings** tab
 3. Click **"Authenticate with Schwab"**
 4. Follow the OAuth login process
@@ -139,8 +139,8 @@ PAPER_TRADING=False
 ## Folder Structure
 
 ```
-ShaolînTrading/
-├── ShaolînTrading.exe    ← Run this
+ShaolinTrading/
+├── ShaolinTrading.exe    ← Run this
 ├── .env                  ← Your configuration (you create this)
 ├── env.template          ← Template for .env
 ├── tokens/               ← OAuth tokens (auto-generated)
@@ -217,7 +217,7 @@ Built with PyQt6 | Python | Schwab API
 
 1. Copy env.template to .env
 2. Edit .env with your Schwab credentials and Excel file path
-3. Run ShaolînTrading.exe
+3. Run ShaolinTrading.exe
 4. Go to Settings → Authenticate with Schwab
 5. Load orders from Excel in Orders tab
 6. Submit orders
@@ -248,7 +248,7 @@ See INSTALLATION_INSTRUCTIONS.txt for full details.
     print()
     print("Next steps:")
     print("1. Transfer this ZIP file to the target computer")
-    print("2. Extract it to a folder (e.g., C:\\ShaolînTrading\\)")
+    print("2. Extract it to a folder (e.g., C:\\ShaolinTrading\\)")
     print("3. Follow instructions in INSTALLATION_INSTRUCTIONS.txt")
     
     return True

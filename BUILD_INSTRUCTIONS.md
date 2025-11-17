@@ -26,8 +26,8 @@ From the project root directory, run:
 pyinstaller shaolin_trading.spec
 ```
 
-This will create a `dist/ShaolинTrading/` folder containing:
-- `ShaolинTrading.exe` - The main executable
+This will create a `dist/ShaolinTrading/` folder containing:
+- `ShaolinTrading.exe` - The main executable
 - All required DLLs and dependencies
 - Assets folder with icons/images
 
@@ -35,7 +35,7 @@ This will create a `dist/ShaolинTrading/` folder containing:
 
 After building, you need to create a complete deployment package:
 
-1. The `dist/ShaolинTrading/` folder (from PyInstaller)
+1. The `dist/ShaolinTrading/` folder (from PyInstaller)
 2. `env.template` file (user will copy to `.env`)
 3. `DEPLOYMENT_README.md` (setup instructions for end user)
 4. Empty `tokens/` folder (for OAuth tokens)
@@ -50,7 +50,7 @@ Run it after building:
 python create_deployment_package.py
 ```
 
-This creates `ShaolинTrading_Deployment.zip` ready to transfer.
+This creates `ShaolinTrading_Deployment.zip` ready to transfer.
 
 ## Step 4: Transfer to Target Machine
 

@@ -79,14 +79,14 @@ pyinstaller shaolin_trading.spec
 python create_deployment_package.py
 ```
 
-This creates: `ShaolînTrading_Deployment_YYYYMMDD_HHMMSS.zip`
+This creates: `ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip`
 
 #### Step 3: Test the Build (Important!)
 
 Before deploying, test the executable:
 
-1. Navigate to `dist/ShaolînTrading/`
-2. Double-click `ShaolînTrading.exe`
+1. Navigate to `dist/ShaolinTrading/`
+2. Double-click `ShaolinTrading.exe`
 3. Verify it launches and shows the UI
 4. Test basic functionality (don't submit real orders)
 
@@ -116,7 +116,7 @@ The user (your husband) should:
 
 1. **Extract the ZIP file:**
    - Right-click → Extract All
-   - Choose a permanent location (e.g., `C:\ShaolînTrading\`)
+   - Choose a permanent location (e.g., `C:\ShaolinTrading\`)
    - ⚠️ Don't run from inside the ZIP!
 
 2. **Set up configuration:**
@@ -133,7 +133,7 @@ The user (your husband) should:
      - Trading mode (start with `PAPER_TRADING=True`)
 
 4. **First run:**
-   - Double-click `ShaolînTrading.exe`
+   - Double-click `ShaolinTrading.exe`
    - If Windows SmartScreen appears, click "More info" → "Run anyway"
    - Go to Settings tab
    - Authenticate with Schwab
@@ -176,11 +176,11 @@ Or on Windows, just copy the entire folder to a USB drive (excluding venv, dist,
    - ✅ Check "Add Python to PATH" during installation
 
 2. **Extract project files:**
-   - Extract ZIP to permanent location (e.g., `C:\ShaolînTrading\`)
+   - Extract ZIP to permanent location (e.g., `C:\ShaolinTrading\`)
 
 3. **Install dependencies:**
    - Open Command Prompt or PowerShell
-   - Navigate to project folder: `cd C:\ShaolînTrading`
+   - Navigate to project folder: `cd C:\ShaolinTrading`
    - Run: `pip install -r requirements.txt`
    - Wait for all packages to install
 
@@ -366,7 +366,7 @@ After successful installation:
    - Document any custom configuration
 
 4. **Create desktop shortcut (optional):**
-   - Right-click on `ShaolînTrading.exe`
+   - Right-click on `ShaolinTrading.exe`
    - Send to → Desktop (create shortcut)
    - Rename to something friendly like "Trading App"
 

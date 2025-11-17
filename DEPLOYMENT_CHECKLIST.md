@@ -22,8 +22,8 @@ Print this out or keep it open during deployment!
 - [ ] ZIP file created successfully
 
 ### Post-Build Testing
-- [ ] Navigate to `dist/ShaolînTrading/`
-- [ ] Double-click `ShaolînTrading.exe`
+- [ ] Navigate to `dist/ShaolinTrading/`
+- [ ] Double-click `ShaolinTrading.exe`
 - [ ] Application launches without errors
 - [ ] Main window appears
 - [ ] Can navigate between tabs
@@ -52,7 +52,7 @@ Print this out or keep it open during deployment!
 - [ ] Extract ZIP to permanent location
 - [ ] **Location:** _______________________________
 - [ ] All files extracted successfully
-- [ ] Can see `ShaolînTrading.exe` in folder
+- [ ] Can see `ShaolinTrading.exe` in folder
 
 ### Configuration Setup
 - [ ] Read `READ_ME_FIRST.txt`
@@ -85,7 +85,7 @@ Print this out or keep it open during deployment!
 ## Part 4: First Run (On Target Machine)
 
 ### Launch Application
-- [ ] Double-click `ShaolînTrading.exe`
+- [ ] Double-click `ShaolinTrading.exe`
 - [ ] If SmartScreen appears: "More info" → "Run anyway"
 - [ ] Application launches
 - [ ] No immediate error messages
