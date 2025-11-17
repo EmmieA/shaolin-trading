@@ -16,7 +16,12 @@ logs_dir.mkdir(exist_ok=True)
 
 # Remove default handler and add file handler
 logger.remove()  # Remove default stderr handler
-logger.add(sys.stderr, level="INFO")  # Re-add stderr for console output
+
+# Only add stderr logging if available (not available in PyInstaller frozen exe with console=False)
+if sys.stderr is not None:
+    logger.add(sys.stderr, level="INFO")  # Console output for development
+
+# Always add file logging
 logger.add(
     logs_dir / "shaolin_trading_{time:YYYY-MM-DD}.log",
     rotation="00:00",  # New file each day at midnight
