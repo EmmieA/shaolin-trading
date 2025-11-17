@@ -16,6 +16,8 @@ from src.gui_pyqt.active_orders_tab import ActiveOrdersTab
 from src.gui_pyqt.history_tab import HistoryTab
 from src.gui_pyqt.settings_tab import SettingsTab
 from src.database.db import OrderDatabase
+from src.schwab_client import SchwabClient
+from src.excel_reader_matrix import ExcelMatrixReader
 from config import Config
 
 
@@ -31,6 +33,16 @@ class MainWindow(QMainWindow):
         
         # Initialize database
         self.db = OrderDatabase()
+        
+        # Initialize shared Schwab client (single instance for all tabs)
+        logger.info("Initializing shared Schwab client...")
+        self.schwab_client = SchwabClient()
+        try:
+            self.schwab_client.authenticate()
+            logger.info("Schwab client authenticated successfully")
+        except Exception as e:
+            logger.error(f"Failed to authenticate Schwab client: {e}")
+            logger.warning("App will continue in limited mode - order submission may fail")
         
         # Setup UI
         self.setWindowTitle("Shaolin Trading - Portfolio Manager")
@@ -49,17 +61,22 @@ class MainWindow(QMainWindow):
         self.tabs.setIconSize(QSize(24, 24))  # Set icon size (width, height) in pixels
         layout.addWidget(self.tabs)
         
-        # Create tabs
-        self.orders_tab = OrdersTab(self.db)
-        self.active_orders_tab = ActiveOrdersTab(self.db)
+        # Create tabs (pass shared Schwab client to tabs that need it)
+        self.orders_tab = OrdersTab(self.db, self.schwab_client)
+        self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client)
         self.history_tab = HistoryTab(self.db)
         self.settings_tab = SettingsTab()
         
         # Add tabs
         self.tabs.addTab(self.orders_tab, "Submit Orders")
-        self.tabs.setTabIcon(0, qta.icon('mdi6.bank-plus', color='white'))
+        self.tabs.setTabIcon(0, qta.icon('mdi6.electron-framework', color='white', scale_factor=1.25))
+        # mdi6.tailwind
+        # mdi6.blur-linear
+        # mdi6.crystal-ball
+        # mdi6.drag-variant
+        # mdi6.electron-framework
         self.tabs.addTab(self.active_orders_tab, "Active Orders")
-        self.tabs.setTabIcon(1, qta.icon('mdi6.radioactive', color='white'))
+        self.tabs.setTabIcon(1, qta.icon('mdi6.chart-areaspline', color='white'))
         self.tabs.addTab(self.history_tab, "History")
         self.tabs.setTabIcon(2, qta.icon('mdi6.archive-clock-outline', color='white'))
         self.tabs.addTab(self.settings_tab, "Settings")
@@ -164,7 +181,14 @@ class MainWindow(QMainWindow):
         )
         
         if reply == QMessageBox.StandardButton.Yes:
+            logger.info("Application closing - cleaning up resources...")
+            
+            # Close database
             self.db.close()
+            
+            # Kill any background Excel processes we created
+            ExcelMatrixReader.cleanup_excel_instances()
+            
             event.accept()
         else:
             event.ignore()

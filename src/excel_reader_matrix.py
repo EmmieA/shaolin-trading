@@ -18,6 +18,9 @@ from src.utils.validator import OrderValidator
 class ExcelMatrixReader:
     """Reads order data from Excel in matrix format."""
     
+    # Class-level set to track Excel app PIDs we create (for cleanup)
+    _created_excel_pids = set()
+    
     def __init__(self, file_path: str = None):
         """
         Initialize Excel reader.
@@ -58,6 +61,10 @@ class ExcelMatrixReader:
             # Open workbook (or connect to existing instance)
             logger.debug("Opening Excel application...")
             app = xw.App(visible=False)
+            
+            # Track this Excel instance for cleanup
+            ExcelMatrixReader._created_excel_pids.add(app.pid)
+            logger.debug(f"Created Excel app with PID {app.pid}")
             
             logger.debug(f"Opening workbook: {self.file_path}")
             wb = app.books.open(self.file_path)
@@ -380,6 +387,11 @@ class ExcelMatrixReader:
             if not wb:
                 app = xw.App(visible=False)
                 created_app = True
+                
+                # Track this Excel instance for cleanup
+                ExcelMatrixReader._created_excel_pids.add(app.pid)
+                logger.debug(f"Created Excel app with PID {app.pid} for account order")
+                
                 wb = app.books.open(self.file_path)
             
             sheet = wb.sheets[sheet_name]
@@ -444,6 +456,11 @@ class ExcelMatrixReader:
             if not wb:
                 app = xw.App(visible=False)
                 created_app = True
+                
+                # Track this Excel instance for cleanup
+                ExcelMatrixReader._created_excel_pids.add(app.pid)
+                logger.debug(f"Created Excel app with PID {app.pid} for symbol order")
+                
                 wb = app.books.open(self.file_path)
             
             sheet = wb.sheets[sheet_name]
@@ -594,4 +611,47 @@ class ExcelMatrixReader:
         except Exception as e:
             logger.error(f"Error reading matrix {range_str} with openpyxl: {e}")
             return []
+    
+    @classmethod
+    def cleanup_excel_instances(cls):
+        """
+        Kill all Excel processes that this class created.
+        Safe to call - only kills background Excel instances we opened, 
+        never touches the user's active Excel window.
+        """
+        import psutil
+        
+        if not cls._created_excel_pids:
+            logger.debug("No Excel instances to clean up")
+            return
+        
+        logger.info(f"Cleaning up {len(cls._created_excel_pids)} Excel instance(s)...")
+        
+        for pid in list(cls._created_excel_pids):
+            try:
+                process = psutil.Process(pid)
+                
+                # Verify it's actually Excel before killing
+                if 'excel' in process.name().lower():
+                    logger.info(f"Killing background Excel process (PID {pid})")
+                    process.terminate()
+                    
+                    # Give it a moment to terminate gracefully
+                    try:
+                        process.wait(timeout=2)
+                    except psutil.TimeoutExpired:
+                        # Force kill if it doesn't terminate
+                        logger.warning(f"Force killing Excel process (PID {pid})")
+                        process.kill()
+                else:
+                    logger.warning(f"PID {pid} is not Excel ({process.name()}), skipping")
+                    
+            except psutil.NoSuchProcess:
+                logger.debug(f"Excel process (PID {pid}) already terminated")
+            except Exception as e:
+                logger.error(f"Failed to kill Excel process (PID {pid}): {e}")
+        
+        # Clear the set
+        cls._created_excel_pids.clear()
+        logger.info("Excel cleanup complete")
 

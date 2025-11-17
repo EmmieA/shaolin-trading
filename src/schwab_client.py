@@ -303,27 +303,62 @@ class SchwabClient:
                 order_spec = equity_buy_market(order.symbol, order.quantity)
             else:  # SELL
                 order_spec = equity_sell_market(order.symbol, order.quantity)
+            
+            # Set duration and session for MARKET orders
+            order_spec.set_duration(duration)
+            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
+                order_spec.set_session(Session.SEAMLESS)  # Extended hours
+            elif order.duration == 'AM':
+                order_spec.set_session(Session.AM)
+            elif order.duration == 'PM':
+                order_spec.set_session(Session.PM)
+            else:
+                order_spec.set_session(Session.NORMAL)
                 
         elif order.order_type == 'LIMIT':
             if not order.limit_price:
                 raise ValueError(f"LIMIT order requires limit_price for {order.symbol}")
             
+            # Convert limit_price to string (schwab-py requirement)
+            limit_price_str = f"{order.limit_price:.2f}"
+            
             if order.action == 'BUY':
-                order_spec = equity_buy_limit(order.symbol, order.quantity, order.limit_price)
+                order_spec = equity_buy_limit(order.symbol, order.quantity, limit_price_str)
             else:  # SELL
-                order_spec = equity_sell_limit(order.symbol, order.quantity, order.limit_price)
+                order_spec = equity_sell_limit(order.symbol, order.quantity, limit_price_str)
+            
+            # Set duration and session for LIMIT orders
+            order_spec.set_duration(duration)
+            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
+                order_spec.set_session(Session.SEAMLESS)  # Extended hours
+            elif order.duration == 'AM':
+                order_spec.set_session(Session.AM)
+            elif order.duration == 'PM':
+                order_spec.set_session(Session.PM)
+            else:
+                order_spec.set_session(Session.NORMAL)
         
         elif order.order_type == 'STOP':
             if not order.stop_price:
                 raise ValueError(f"STOP order requires stop_price for {order.symbol}")
             
-            # Build stop order manually
+            # Determine session based on duration
+            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
+                session = 'SEAMLESS'  # Extended hours
+            elif order.duration == 'AM':
+                session = 'AM'
+            elif order.duration == 'PM':
+                session = 'PM'
+            else:
+                session = 'NORMAL'
+            
+            # Build stop order manually (prices as strings per schwab-py requirement)
             order_spec = {
                 'orderType': 'STOP',
-                'session': 'NORMAL',
+                'session': session,
                 'duration': duration.value,
                 'orderStrategyType': 'SINGLE',
-                'stopPrice': order.stop_price,
+                'stopPrice': f"{order.stop_price:.2f}",
                 'orderLegCollection': [
                     {
                         'instruction': 'BUY' if order.action == 'BUY' else 'SELL',
@@ -340,14 +375,24 @@ class SchwabClient:
             if not order.stop_price or not order.limit_price:
                 raise ValueError(f"STOP_LIMIT order requires both stop_price and limit_price for {order.symbol}")
             
-            # Build stop-limit order manually
+            # Determine session based on duration
+            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
+                session = 'SEAMLESS'  # Extended hours
+            elif order.duration == 'AM':
+                session = 'AM'
+            elif order.duration == 'PM':
+                session = 'PM'
+            else:
+                session = 'NORMAL'
+            
+            # Build stop-limit order manually (prices as strings per schwab-py requirement)
             order_spec = {
                 'orderType': 'STOP_LIMIT',
-                'session': 'NORMAL',
+                'session': session,
                 'duration': duration.value,
                 'orderStrategyType': 'SINGLE',
-                'stopPrice': order.stop_price,
-                'price': order.limit_price,
+                'stopPrice': f"{order.stop_price:.2f}",
+                'price': f"{order.limit_price:.2f}",
                 'orderLegCollection': [
                     {
                         'instruction': 'BUY' if order.action == 'BUY' else 'SELL',
@@ -362,21 +407,8 @@ class SchwabClient:
         else:
             raise ValueError(f"Unsupported order type: {order.order_type}")
         
-        # If we used the helper functions, set the duration
-        if order_spec and isinstance(order_spec, dict):
-            order_spec['duration'] = duration.value
-            
-            # Handle extended hours sessions
-            if order.duration in ['GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO']:
-                order_spec['session'] = 'SEAMLESS'  # Extended hours
-            elif order.duration == 'AM':
-                order_spec['session'] = 'AM'
-            elif order.duration == 'PM':
-                order_spec['session'] = 'PM'
-            else:
-                order_spec['session'] = 'NORMAL'
-        
-        logger.debug(f"Built order spec for {order.symbol}: {order_spec}")
+        logger.info(f"Built order spec for {order.symbol}: type={order.order_type}, duration={order.duration} → {duration.value if hasattr(duration, 'value') else duration}")
+        logger.debug(f"Full order spec: {order_spec}")
         return order_spec
     
     def get_account_info(self, account_hash: str) -> Dict[str, Any]:

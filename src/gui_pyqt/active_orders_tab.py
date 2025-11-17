@@ -30,22 +30,26 @@ class ActiveOrdersTab(QWidget):
     order_cancelled = pyqtSignal(int)  # order_id
     order_replaced = pyqtSignal(int, int)  # old_id, new_id
     
-    def __init__(self, db: OrderDatabase):
+    def __init__(self, db: OrderDatabase, schwab_client=None):
         """
         Initialize active orders tab.
         
         Args:
             db: OrderDatabase instance
+            schwab_client: Shared SchwabClient instance (optional)
         """
         super().__init__()
         self.db = db
-        self.schwab_client = SchwabClient()
+        self.schwab_client = schwab_client  # Use shared client if provided
         
-        # Authenticate Schwab client (needed for cancel/replace operations)
-        try:
-            self.schwab_client.authenticate()
-        except Exception as e:
-            logger.error(f"Failed to authenticate Schwab client: {e}")
+        # If no shared client provided, create our own (fallback)
+        if not self.schwab_client:
+            logger.warning("No shared Schwab client found - creating new instance")
+            self.schwab_client = SchwabClient()
+            try:
+                self.schwab_client.authenticate()
+            except Exception as e:
+                logger.error(f"Failed to authenticate Schwab client: {e}")
         
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
         self.account_order = []  # Account names in Excel order for sorting

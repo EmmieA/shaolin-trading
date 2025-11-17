@@ -27,20 +27,21 @@ class OrdersTab(QWidget):
     # Signal emitted when orders are submitted
     orders_submitted = pyqtSignal(list)
     
-    def __init__(self, db: OrderDatabase):
+    def __init__(self, db: OrderDatabase, schwab_client=None):
         """
         Initialize orders tab.
         
         Args:
             db: OrderDatabase instance
+            schwab_client: Shared SchwabClient instance (optional)
         """
         super().__init__()
         self.db = db
+        self.schwab_client = schwab_client  # Use shared client if provided
         self.all_orders = []  # All orders from Excel
         self.symbol_data = {}  # Organized by symbol
         self.account_names = []  # List of account names
         self.current_action = None  # Track last loaded action (BUY/SELL)
-        self.schwab_client = None
         
         self.init_ui()
     
@@ -741,10 +742,16 @@ class OrdersTab(QWidget):
             self.status_label.setText("Submitting orders...")
             self.set_submit_button_enabled(False)
             
-            # Initialize Schwab client
+            # Ensure Schwab client is available (should be passed from MainWindow)
             if not self.schwab_client:
+                logger.warning("No shared Schwab client found - creating new instance")
                 self.schwab_client = SchwabClient()
-                self.schwab_client.authenticate()
+                try:
+                    self.schwab_client.authenticate()
+                    logger.info("Schwab client authenticated successfully")
+                except Exception as e:
+                    logger.error(f"Failed to authenticate Schwab client: {e}")
+                    raise
             
             # Submit orders
             result = self.schwab_client.submit_orders(orders_to_submit)
