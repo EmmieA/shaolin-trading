@@ -196,10 +196,14 @@ class SchwabClient:
         try:
             import urllib.parse
             
-            # Delete existing token
+            # Delete existing token file (ensure fresh start)
             if self.token_path.exists():
                 logger.info(f"Deleting existing token file: {self.token_path}")
-                self.token_path.unlink()
+                try:
+                    self.token_path.unlink()
+                    logger.info("Token file deleted successfully")
+                except Exception as del_err:
+                    logger.warning(f"Could not delete token file: {del_err}")
             
             # Parse callback URL to extract auth code
             parsed = urllib.parse.urlparse(callback_url)
@@ -244,29 +248,40 @@ class SchwabClient:
             if response.status_code != 200:
                 raise Exception(f"Token exchange failed: {response.status_code} - {response.text}")
             
-            token_dict = response.json()
+            token_response = response.json()
+            logger.debug(f"Token response keys: {list(token_response.keys())}")
             
-            # Save token to file
+            # schwab-py expects the token file to have a 'token' key containing the OAuth response
+            # and a 'creation_timestamp' for tracking when it was created
             import time
-            token_dict['creation_timestamp'] = time.time()
+            token_dict = {
+                'token': token_response,  # The entire OAuth token response goes here
+                'creation_timestamp': time.time()
+            }
             
             with open(self.token_path, 'w') as f:
-                json.dump(token_dict, f)
+                json.dump(token_dict, f, indent=2)
             
             logger.info(f"Token saved to {self.token_path}")
             
             # Now load the client from the token file
-            self.client = auth.client_from_token_file(
-                token_path=str(self.token_path),
-                api_key=Config.SCHWAB_API_KEY,
-                app_secret=Config.SCHWAB_API_SECRET
-            )
-            
-            logger.info(f"Authentication successful (token saved to {self.token_path})")
-            return True
+            logger.info("Loading Schwab client from saved token...")
+            try:
+                self.client = auth.client_from_token_file(
+                    token_path=str(self.token_path),
+                    api_key=Config.SCHWAB_API_KEY,
+                    app_secret=Config.SCHWAB_API_SECRET
+                )
+                logger.info(f"Authentication successful (token saved to {self.token_path})")
+                return True
+            except KeyError as ke:
+                logger.error(f"Token file missing required field: {ke}")
+                logger.error(f"Token file content may be invalid. Check {self.token_path}")
+                raise Exception(f"Invalid token format: missing field {ke}")
             
         except Exception as e:
             logger.error(f"OAuth flow completion failed: {e}")
+            logger.exception("Full traceback:")
             raise
     
     def force_reauthenticate(self):
