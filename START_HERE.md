@@ -119,6 +119,19 @@ This will:
 
 **First time?** → See [FIRST_RUN.md](FIRST_RUN.md)
 
+## Ready to Deploy? 📦
+
+Once everything is working on your machine and you want to install on another computer:
+
+**See:** [QUICK_BUILD_GUIDE.md](QUICK_BUILD_GUIDE.md) for fastest path
+
+**Or:** [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) for complete details
+
+These guides show you how to:
+- Create a standalone `.exe` file (no Python needed on target)
+- Package everything for easy transfer
+- Install and configure on the target machine
+
 ## Let's Go! 🎯
 
 Run this now:

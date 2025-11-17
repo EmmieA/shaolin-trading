@@ -25,3 +25,6 @@ pydantic>=2.5.0
 pytest>=7.4.0
 pytest-mock>=3.12.0
 
+# Packaging (for creating standalone executable)
+pyinstaller>=6.0.0
+

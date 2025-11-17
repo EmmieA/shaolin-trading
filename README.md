@@ -131,9 +131,30 @@ Want to change themes or styling?
 - **Reusable components**: See **[COMPONENTS_GUIDE.md](COMPONENTS_GUIDE.md)** for DRY component patterns
 - **Icons**: See **[ICONS_GUIDE.md](ICONS_GUIDE.md)** for 10,000+ Font Awesome icons
 
+## Deployment & Installation
+
+### For End Users
+
+If you received this application as a standalone executable:
+- Follow the instructions in `INSTALLATION_INSTRUCTIONS.txt` inside the ZIP file
+- No Python installation required!
+
+### For Developers - Deploying to Other Machines
+
+**Quick Start:** See [QUICK_BUILD_GUIDE.md](QUICK_BUILD_GUIDE.md)
+
+**Complete Guide:** See [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)
+
+Build a standalone Windows executable:
+```bash
+build.bat
+```
+
+This creates a deployment package ready to transfer to any Windows computer.
+
 ## Development Status
 
-🚧 **IN DEVELOPMENT** - Not ready for live trading yet
+🚧 **IN DEVELOPMENT** - Always test in paper trading mode first!
 
 ## Roadmap
 

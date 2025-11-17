@@ -1,0 +1,109 @@
+┌─────────────────────────────────────────────────────────────────────────┐
+│                                                                         │
+│         SHAOLIN TRADING - DEPLOYMENT QUICK REFERENCE                    │
+│                                                                         │
+└─────────────────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════════════
+  ON YOUR MACHINE (Building)
+═══════════════════════════════════════════════════════════════════════════
+
+  1. Open terminal in project folder
+
+  2. Run:  build.bat
+
+  3. Wait for ZIP file to be created
+
+  4. Note the filename: ShaolînTrading_Deployment_YYYYMMDD_HHMMSS.zip
+
+═══════════════════════════════════════════════════════════════════════════
+  TRANSFER
+═══════════════════════════════════════════════════════════════════════════
+
+  Copy ZIP to target machine via:
+  - USB Drive
+  - Network Share  
+  - Cloud Storage (OneDrive, Dropbox)
+
+═══════════════════════════════════════════════════════════════════════════
+  ON TARGET MACHINE (Installing)
+═══════════════════════════════════════════════════════════════════════════
+
+  1. Extract ZIP to: C:\ShaolînTrading\
+
+  2. Copy env.template → .env
+
+  3. Edit .env (Notepad works):
+     - SCHWAB_API_KEY=your_key
+     - SCHWAB_API_SECRET=your_secret
+     - EXCEL_FILE_PATH=C:/path/to/file.xlsx
+     - PAPER_TRADING=True
+
+  4. Double-click: ShaolînTrading.exe
+
+  5. Settings tab → Authenticate with Schwab
+
+  6. Orders tab → Load Buy Orders → Submit
+
+═══════════════════════════════════════════════════════════════════════════
+  COMMON ISSUES & FIXES
+═══════════════════════════════════════════════════════════════════════════
+
+  Issue: "Configuration incomplete"
+  Fix: Make sure .env exists and all fields filled
+
+  Issue: "Excel file not found"  
+  Fix: Check path in .env, use forward slashes: C:/path/file.xlsx
+
+  Issue: "Authentication failed"
+  Fix: Settings tab → Re-authenticate
+
+  Issue: SmartScreen blocks app
+  Fix: Click "More info" → "Run anyway"
+
+  Issue: Orders not loading
+  Fix: Check Excel file path and cell ranges in .env
+
+═══════════════════════════════════════════════════════════════════════════
+  IMPORTANT PATHS
+═══════════════════════════════════════════════════════════════════════════
+
+  Logs:      C:\ShaolînTrading\logs\
+  Config:    C:\ShaolînTrading\.env
+  Tokens:    C:\ShaolînTrading\tokens\
+  Database:  C:\ShaolînTrading\data\
+
+═══════════════════════════════════════════════════════════════════════════
+  SAFETY CHECKLIST
+═══════════════════════════════════════════════════════════════════════════
+
+  ☐ Test in PAPER_TRADING=True mode first
+  ☐ Review all orders before submitting
+  ☐ Start with small quantities
+  ☐ Check logs for errors
+  ☐ Verify orders in Schwab account
+
+═══════════════════════════════════════════════════════════════════════════
+  NEED MORE HELP?
+═══════════════════════════════════════════════════════════════════════════
+
+  Full instructions:     DEPLOYMENT_GUIDE.md
+  Quick build guide:     QUICK_BUILD_GUIDE.md  
+  Detailed checklist:    DEPLOYMENT_CHECKLIST.md
+  System overview:       DEPLOYMENT_SYSTEM_README.md
+
+═══════════════════════════════════════════════════════════════════════════
+  KEY COMMANDS
+═══════════════════════════════════════════════════════════════════════════
+
+  Build:           build.bat
+  Test build:      python test_build.py
+  Create package:  python create_deployment_package.py
+  Run app:         python main.py (development mode)
+
+═══════════════════════════════════════════════════════════════════════════
+
+Print this page and keep it handy during deployment!
+
+═══════════════════════════════════════════════════════════════════════════
+
