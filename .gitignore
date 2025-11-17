@@ -65,3 +65,5 @@ data/
 *.sqlite
 *.sqlite3
 
+# Packaged files
+*.zip

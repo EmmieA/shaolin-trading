@@ -208,7 +208,7 @@ For issues or questions:
 Built with PyQt6 | Python | Schwab API
 """
     
-    with open(package_folder / "INSTALLATION_INSTRUCTIONS.txt", "w") as f:
+    with open(package_folder / "INSTALLATION_INSTRUCTIONS.txt", "w", encoding='utf-8') as f:
         f.write(deployment_readme)
     
     # Create a quick start shortcut text file
@@ -225,7 +225,7 @@ Built with PyQt6 | Python | Schwab API
 See INSTALLATION_INSTRUCTIONS.txt for full details.
 """
     
-    with open(package_folder / "READ_ME_FIRST.txt", "w") as f:
+    with open(package_folder / "READ_ME_FIRST.txt", "w", encoding='utf-8') as f:
         f.write(quick_start)
     
     # Create zip file
