@@ -197,6 +197,9 @@ class SchwabClient:
         """
         Simulate order submission for paper trading.
         
+        This validates everything (account hashes, order specs, etc.) 
+        without actually sending to Schwab - perfect for testing!
+        
         Args:
             orders: List of orders to simulate
         
@@ -204,25 +207,65 @@ class SchwabClient:
             Simulated response
         """
         logger.warning("SIMULATING ORDER SUBMISSION (Paper Trading Mode)")
+        logger.info("NOTE: All validation will run, but no actual API calls will be made")
+        
+        results = []
         
         for idx, order in enumerate(orders, 1):
-            logger.info(
-                f"  [{idx}] {order.action} {order.quantity} {order.symbol} "
-                f"in {order.account} ({order.order_type})"
-            )
-        
-        return {
-            'status': 'simulated',
-            'orders_submitted': len(orders),
-            'message': 'Paper trading mode - no actual orders placed',
-            'results': [
-                {
+            try:
+                # Validate account hash exists
+                account_hash = get_account_hash(order.account)
+                if not account_hash:
+                    error_msg = f"No account hash found for account: {order.account}"
+                    logger.error(error_msg)
+                    results.append({
+                        'order': order,
+                        'order_id': None,
+                        'status': 'FAILED',
+                        'error': error_msg
+                    })
+                    continue
+                
+                # Build and validate order spec (this catches missing prices, etc.)
+                order_spec = self._build_order_spec(order)
+                
+                logger.info(
+                    f"  ✓ [{idx}] {order.action} {order.quantity} {order.symbol} "
+                    f"in {order.account} ({order.order_type} @ {order.duration})"
+                )
+                logger.debug(f"     Account hash: {account_hash[:8]}...")
+                logger.debug(f"     Order spec validated: {order_spec}")
+                
+                # Simulate successful submission
+                results.append({
+                    'order': order,
                     'order_id': f'SIM-{idx:04d}',
                     'status': 'SIMULATED',
-                    'order': order.dict()
-                }
-                for idx, order in enumerate(orders, 1)
-            ]
+                    'order_spec': order_spec  # Include the validated spec
+                })
+                
+            except Exception as e:
+                # This will catch validation errors (missing prices, etc.)
+                logger.error(f"  ✗ [{idx}] Order validation failed: {e}")
+                results.append({
+                    'order': order,
+                    'order_id': None,
+                    'status': 'FAILED',
+                    'error': str(e)
+                })
+        
+        success_count = sum(1 for r in results if r['status'] == 'SIMULATED')
+        
+        if success_count == len(orders):
+            logger.info(f"✓ All {len(orders)} orders validated successfully (paper trading)")
+        else:
+            logger.warning(f"⚠ Only {success_count}/{len(orders)} orders validated successfully")
+        
+        return {
+            'status': 'simulated' if success_count == len(orders) else 'partial_simulated',
+            'orders_submitted': success_count,
+            'message': 'Paper trading mode - validation passed, no actual orders placed',
+            'results': results
         }
     
     def _build_order_spec(self, order: Order) -> Dict[str, Any]:
