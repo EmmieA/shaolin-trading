@@ -67,7 +67,7 @@ class OAuthDialog(QDialog):
         self.url_text.setPlainText(self.oauth_url)
         self.url_text.setReadOnly(True)
         self.url_text.setMaximumHeight(80)
-        self.url_text.setStyleSheet("background-color: #f0f0f0; font-family: monospace;")
+        self.url_text.setStyleSheet("color: gray; font-family: monospace;")
         layout.addWidget(self.url_text)
         
         # Buttons for URL

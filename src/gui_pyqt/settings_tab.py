@@ -12,6 +12,7 @@ import qtawesome as qta
 
 from config import Config
 from src.gui_pyqt.oauth_dialog import OAuthDialog
+from src.gui_pyqt.components import IconLabel
 
 
 class SettingsTab(QWidget):
@@ -93,11 +94,22 @@ class SettingsTab(QWidget):
         trading_layout = QFormLayout()
         
         # Paper trading mode
-        paper_trading_label = QLabel("✅ ON" if Config.PAPER_TRADING else "❌ OFF")
-        paper_trading_label.setStyleSheet(
-            "QLabel { font-weight: bold; color: green; }" if Config.PAPER_TRADING 
-            else "QLabel { font-weight: bold; color: red; }"
-        )
+        if Config.PAPER_TRADING:
+            paper_trading_label = IconLabel(
+                text="ON",
+                icon="mdi6.check-circle",
+                icon_color="#22c55e",  # Green
+                icon_size=24
+            )
+            paper_trading_label.setStyleSheet("font-weight: bold; color: #22c55e;")
+        else:
+            paper_trading_label = IconLabel(
+                text="OFF",
+                icon="mdi6.close-circle",
+                icon_color="#ef4444",  # Red
+                icon_size=24
+            )
+            paper_trading_label.setStyleSheet("font-weight: bold; color: #ef4444;")
         trading_layout.addRow("Paper Trading Mode:", paper_trading_label)
         
         # Default order type
@@ -114,7 +126,12 @@ class SettingsTab(QWidget):
         # Token expiry display
         expiry_layout = QHBoxLayout()
         expiry_layout.addWidget(QLabel("Token Expiry:"))
-        self.token_expiry_label = QLabel("Loading...")
+        self.token_expiry_label = IconLabel(
+            text="Loading...",
+            icon="mdi6.progress-clock",
+            icon_color="#888888",
+            icon_size=24
+        )
         self.token_expiry_label.setStyleSheet("font-weight: bold;")
         expiry_layout.addWidget(self.token_expiry_label)
         expiry_layout.addStretch()
@@ -220,12 +237,14 @@ class SettingsTab(QWidget):
         """Refresh the token expiry information display."""
         if not self.schwab_client:
             self.token_expiry_label.setText("No Schwab client available")
-            self.token_expiry_label.setStyleSheet("font-weight: bold; color: gray;")
+            self.token_expiry_label.setIcon("mdi6.alert-circle", "#888888")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
             return
         
         if Config.PAPER_TRADING:
             self.token_expiry_label.setText("N/A (Paper Trading Mode)")
-            self.token_expiry_label.setStyleSheet("font-weight: bold; color: gray;")
+            self.token_expiry_label.setIcon("mdi6.flask-outline", "#888888")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
             return
         
         try:
@@ -233,7 +252,8 @@ class SettingsTab(QWidget):
             
             if not expiry_str:
                 self.token_expiry_label.setText("Not authenticated")
-                self.token_expiry_label.setStyleSheet("font-weight: bold; color: red;")
+                self.token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
+                self.token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
                 return
             
             # Parse and format the expiry date
@@ -246,25 +266,31 @@ class SettingsTab(QWidget):
             
             # Color code based on how soon it expires
             if days_until_expiry < 1:
-                color = "red"
-                status = "⚠️ EXPIRED"
+                icon = "mdi6.alert-circle"
+                color = "#ef4444"  # Red
+                status = f"EXPIRED"
             elif days_until_expiry < 2:
-                color = "orange"
-                status = f"⚠️ Expires in {days_until_expiry} day"
+                icon = "mdi6.alert"
+                color = "#f59e0b"  # Orange
+                status = f"Expires in {days_until_expiry} day"
             elif days_until_expiry < 3:
-                color = "orange"
+                icon = "mdi6.alert"
+                color = "#f59e0b"  # Orange
                 status = f"Expires in {days_until_expiry} days"
             else:
-                color = "green"
-                status = f"✅ Expires in {days_until_expiry} days"
+                icon = "mdi6.check-circle"
+                color = "#22c55e"  # Green
+                status = f"Expires in {days_until_expiry} days"
             
             self.token_expiry_label.setText(f"{formatted_expiry} ({status})")
+            self.token_expiry_label.setIcon(icon, color)
             self.token_expiry_label.setStyleSheet(f"font-weight: bold; color: {color};")
             
         except Exception as e:
             logger.error(f"Failed to refresh token info: {e}")
             self.token_expiry_label.setText("Error reading token")
-            self.token_expiry_label.setStyleSheet("font-weight: bold; color: red;")
+            self.token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
     
     def reauthenticate(self):
         """Force re-authentication with Schwab using GUI OAuth flow."""
@@ -319,20 +345,23 @@ class SettingsTab(QWidget):
                     # Refresh token display
                     self.refresh_token_info()
                     
-                    self.status_label.setText("✅ Re-authentication successful!")
+                    self.status_label.setText("✓ Re-authentication successful!")
+                    self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
                     QMessageBox.information(
                         self,
                         "Success",
                         "Re-authentication successful!\n\nYour new token is valid for 7 days."
                     )
                 else:
-                    self.status_label.setText("❌ No callback URL provided")
+                    self.status_label.setText("✗ No callback URL provided")
+                    self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
             else:
                 self.status_label.setText("Re-authentication cancelled")
             
         except Exception as e:
             logger.error(f"Re-authentication failed: {e}")
-            self.status_label.setText("❌ Re-authentication failed")
+            self.status_label.setText("✗ Re-authentication failed")
+            self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
             QMessageBox.critical(
                 self,
                 "Re-authentication Failed",

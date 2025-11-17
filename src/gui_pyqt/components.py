@@ -4,7 +4,7 @@ Reusable UI components for consistent styling across tabs.
 This is the PyQt6 equivalent of React components - 
 reusable widgets with encapsulated styling and behavior.
 """
-from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton
+from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout
 from PyQt6.QtCore import Qt, QSize
 import qtawesome as qta
 
@@ -377,4 +377,68 @@ def create_section_title(text: str) -> QLabel:
         }
     """)
     return label
+
+
+class IconLabel(QWidget):
+    """
+    Label with icon + text, similar to MUI's combination components.
+    
+    Usage:
+        status = IconLabel(
+            text="Authenticated",
+            icon="mdi6.check-circle",
+            icon_color="#22c55e",
+            icon_size=20
+        )
+    """
+    def __init__(self, text: str = "", icon: str = None, icon_color: str = "#ffffff",
+                 icon_size: int = 20, spacing: int = 8, parent=None):
+        super().__init__(parent)
+        
+        self.icon_label = QLabel()
+        self.text_label = QLabel(text)
+        self.icon_name = icon
+        self.icon_color = icon_color
+        self.icon_size = icon_size
+        
+        # Layout
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(spacing)
+        
+        if icon:
+            self._update_icon()
+            layout.addWidget(self.icon_label)
+        
+        layout.addWidget(self.text_label)
+        layout.addStretch()
+        
+        self.setLayout(layout)
+    
+    def _update_icon(self):
+        """Update the icon pixmap."""
+        if self.icon_name:
+            icon = qta.icon(self.icon_name, color=self.icon_color)
+            pixmap = icon.pixmap(self.icon_size, self.icon_size)
+            self.icon_label.setPixmap(pixmap)
+    
+    def setText(self, text: str):
+        """Update the text."""
+        self.text_label.setText(text)
+    
+    def setIcon(self, icon: str, color: str = None):
+        """Update the icon."""
+        self.icon_name = icon
+        if color:
+            self.icon_color = color
+        self._update_icon()
+    
+    def setIconColor(self, color: str):
+        """Update the icon color."""
+        self.icon_color = color
+        self._update_icon()
+    
+    def setStyleSheet(self, stylesheet: str):
+        """Apply stylesheet to the text label."""
+        self.text_label.setStyleSheet(stylesheet)
 
