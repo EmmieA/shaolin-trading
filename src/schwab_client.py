@@ -477,4 +477,41 @@ class SchwabClient:
         except Exception as e:
             logger.error(f"Account validation failed: {e}")
             return False
-
+    
+    def cancel_order(self, account_name: str, order_id: str) -> bool:
+        """
+        Cancel a specific order via Schwab API.
+        
+        Args:
+            account_name: Account name (e.g., "ORO", "M IRA")
+            order_id: Schwab order ID to cancel
+        
+        Returns:
+            True if successful, False otherwise
+        """
+        if self.paper_trading:
+            logger.warning(f"PAPER TRADING: Would cancel order {order_id} in account {account_name}")
+            return True
+        
+        try:
+            account_hash = get_account_hash(account_name)
+            if not account_hash:
+                logger.error(f"No account hash found for account: {account_name}")
+                return False
+            
+            logger.info(f"Cancelling order {order_id} in account {account_name} (hash: {account_hash[:8]}...)")
+            
+            # Call Schwab API to cancel the order
+            response = self.client.cancel_order(account_hash, order_id)
+            
+            if response.status_code == 200:
+                logger.info(f"✓ Order {order_id} cancelled successfully")
+                return True
+            else:
+                logger.error(f"Failed to cancel order {order_id} - Status: {response.status_code}")
+                logger.error(f"Response: {response.text}")
+                return False
+        
+        except Exception as e:
+            logger.error(f"Exception while cancelling order {order_id}: {e}")
+            return False

@@ -39,7 +39,7 @@ class ActiveOrdersTab(QWidget):
         """
         super().__init__()
         self.db = db
-        self.schwab_client = None
+        self.schwab_client = SchwabClient()
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
@@ -476,25 +476,39 @@ class ActiveOrdersTab(QWidget):
         try:
             self.status_label.setText("Cancelling orders...")
             
-            # TODO: Initialize Schwab client and cancel each order via API
-            # For now, just update database status
-            
             cancelled_count = 0
-            for order in orders:
-                # TODO: Call schwab_api.cancel_order(order.account, order.order_id)
-                
-                # Update database
-                self.db.update_order_status(order.id, OrderStatus.CANCELLED)
-                self.order_cancelled.emit(order.id)
-                cancelled_count += 1
-                logger.info(f"Cancelled order {order.id}: {symbol} {order.quantity} shares in {order.account}")
+            failed_count = 0
             
-            self.status_label.setText(f"✓ Cancelled {cancelled_count} orders for {symbol} {action}")
-            QMessageBox.information(
-                self,
-                "Orders Cancelled",
-                f"Successfully cancelled {cancelled_count} {action} order(s) for {symbol}"
-            )
+            for order in orders:
+                # Call Schwab API to cancel the order
+                success = self.schwab_client.cancel_order(order.account, order.order_id)
+                
+                if success:
+                    # Update database
+                    self.db.update_order_status(order.id, OrderStatus.CANCELLED)
+                    self.order_cancelled.emit(order.id)
+                    cancelled_count += 1
+                    logger.info(f"Cancelled order {order.id}: {symbol} {order.quantity} shares in {order.account}")
+                else:
+                    failed_count += 1
+                    logger.error(f"Failed to cancel order {order.id}: {symbol} {order.quantity} shares in {order.account}")
+            
+            # Show results
+            if failed_count == 0:
+                self.status_label.setText(f"✓ Cancelled {cancelled_count} orders for {symbol} {action}")
+                QMessageBox.information(
+                    self,
+                    "Orders Cancelled",
+                    f"Successfully cancelled {cancelled_count} {action} order(s) for {symbol}"
+                )
+            else:
+                self.status_label.setText(f"⚠ Cancelled {cancelled_count}/{len(orders)} orders")
+                QMessageBox.warning(
+                    self,
+                    "Partial Cancellation",
+                    f"Cancelled {cancelled_count} order(s), but {failed_count} failed.\n\n"
+                    f"Check the logs for details."
+                )
             
             # Refresh display
             self.refresh()
@@ -605,24 +619,50 @@ class ActiveOrdersTab(QWidget):
             if reply != QMessageBox.StandardButton.Yes:
                 return
             
-            # Step 3: Cancel old orders via API (when implemented)
-            # For now, just mark them in database
+            # Step 3: Cancel old orders via Schwab API
             self.status_label.setText("Cancelling old orders...")
+            cancel_failed = []
             for order in orders:
-                # TODO: Call schwab_api.cancel_order(order.account, order.order_id)
-                logger.info(f"Would cancel order {order.id} via API")
+                success = self.schwab_client.cancel_order(order.account, order.order_id)
+                if success:
+                    self.db.update_order_status(order.id, OrderStatus.CANCELLED)
+                    logger.info(f"Cancelled order {order.id} via API")
+                else:
+                    cancel_failed.append(order)
+                    logger.error(f"Failed to cancel order {order.id}")
             
-            # Step 4: Submit new orders
+            if cancel_failed:
+                QMessageBox.warning(
+                    self,
+                    "Cancel Failed",
+                    f"Failed to cancel {len(cancel_failed)} order(s).\n\n"
+                    f"Cannot proceed with replacement. Check logs for details."
+                )
+                self.refresh()
+                return
+            
+            # Step 4: Submit new orders via Schwab API
             self.status_label.setText("Submitting new orders...")
-            # TODO: Submit via Schwab API and get schwab_order_id
-            # For now, save to database with SIMULATED status
             
             # Map old orders by account for replacement chain tracking
             old_orders_by_account = {order.account: order for order in orders}
             
-            for order in symbol_new_orders:
-                # TODO: result = schwab_api.place_order(...)
-                # TODO: schwab_order_id = result.order_id
+            # Submit all new orders
+            submit_result = self.schwab_client.submit_orders(symbol_new_orders)
+            
+            if submit_result.get('status') not in ['success', 'simulated']:
+                QMessageBox.critical(
+                    self,
+                    "Submission Failed",
+                    f"Failed to submit new orders:\n\n{submit_result.get('message', 'Unknown error')}"
+                )
+                self.refresh()
+                return
+            
+            # Process results and save to database
+            for result in submit_result.get('results', []):
+                order = result['order']
+                schwab_order_id = result.get('order_id')
                 
                 # Find the old order this is replacing (by matching account)
                 old_order = old_orders_by_account.get(order.account)
@@ -637,7 +677,8 @@ class ActiveOrdersTab(QWidget):
                     limit_price=order.limit_price,
                     stop_price=order.stop_price,
                     duration=order.duration,
-                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED
+                    status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
+                    order_id=schwab_order_id
                 )
                 new_order_id = self.db.add_order(tracked_order)
                 
