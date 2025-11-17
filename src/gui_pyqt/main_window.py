@@ -37,9 +37,14 @@ class MainWindow(QMainWindow):
         # Initialize shared Schwab client (single instance for all tabs)
         logger.info("Initializing shared Schwab client...")
         self.schwab_client = SchwabClient()
+        self.authenticated = False
+        
         try:
-            self.schwab_client.authenticate()
-            logger.info("Schwab client authenticated successfully")
+            self.authenticated = self.schwab_client.authenticate()
+            if self.authenticated:
+                logger.info("Schwab client authenticated successfully")
+            else:
+                logger.warning("No authentication token found - please authenticate via Settings tab")
         except Exception as e:
             logger.error(f"Failed to authenticate Schwab client: {e}")
             logger.warning("App will continue in limited mode - order submission may fail")
@@ -94,6 +99,11 @@ class MainWindow(QMainWindow):
         self.orders_tab.orders_submitted.connect(self.on_orders_submitted)
         self.active_orders_tab.order_cancelled.connect(self.on_order_cancelled)
         self.active_orders_tab.order_replaced.connect(self.on_order_replaced)
+        
+        # Show authentication warning if needed (after UI is loaded)
+        if not Config.PAPER_TRADING and not self.authenticated:
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(500, self.show_auth_needed_message)
         
         logger.info("Main window initialized")
     
@@ -216,6 +226,21 @@ class MainWindow(QMainWindow):
                 f"You may need to check your API credentials in the .env file."
             )
             return False
+    
+    def show_auth_needed_message(self):
+        """Show message informing user that authentication is needed."""
+        reply = QMessageBox.warning(
+            self,
+            "Authentication Required",
+            "No Schwab authentication token found.\n\n"
+            "To submit or cancel orders, you need to authenticate with Schwab.\n\n"
+            "Would you like to go to the Settings tab to authenticate now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        
+        if reply == QMessageBox.StandardButton.Yes:
+            # Switch to Settings tab (tab index 3)
+            self.tabs.setCurrentIndex(3)
     
     def closeEvent(self, event):
         """Handle window close event."""

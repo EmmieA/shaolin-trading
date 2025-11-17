@@ -5,9 +5,10 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea, QDialog
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSize
 from pathlib import Path
 from loguru import logger
+import qtawesome as qta
 
 from config import Config
 from src.gui_pyqt.oauth_dialog import OAuthDialog
@@ -120,13 +121,15 @@ class SettingsTab(QWidget):
         auth_layout.addLayout(expiry_layout)
         
         # Re-authenticate button
-        reauth_btn = QPushButton("🔐 Re-authenticate with Schwab")
+        reauth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Re-authenticate with Schwab")
+        reauth_btn.setIconSize(QSize(24, 24))  # Adjust icon size if needed
         reauth_btn.clicked.connect(self.reauthenticate)
         reauth_btn.setToolTip("Force re-authentication if your token has expired or you're having API issues")
         auth_layout.addWidget(reauth_btn)
         
         # Refresh token button
-        refresh_token_btn = QPushButton("🔄 Refresh Token Info")
+        refresh_token_btn = QPushButton(qta.icon('mdi6.refresh', color='white'), " Refresh Token Info")
+        refresh_token_btn.setIconSize(QSize(24, 24))  # Adjust icon size if needed
         refresh_token_btn.clicked.connect(self.refresh_token_info)
         auth_layout.addWidget(refresh_token_btn)
         

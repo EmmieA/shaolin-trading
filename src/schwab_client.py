@@ -83,7 +83,10 @@ class SchwabClient:
         Authenticate with Schwab API using OAuth2 flow.
         
         If token file exists, loads from file.
-        Otherwise, initiates OAuth flow requiring browser authentication.
+        Otherwise, returns False (user should authenticate via Settings tab).
+        
+        Returns:
+            True if authenticated, False if no token exists
         """
         if self.paper_trading:
             logger.warning("PAPER TRADING MODE - Orders will not be executed")
@@ -99,25 +102,19 @@ class SchwabClient:
                     app_secret=Config.SCHWAB_API_SECRET
                 )
                 logger.info("Schwab API authentication successful (from token file)")
+                return True
             else:
-                # First time authentication - requires browser
-                logger.info("No token file found - initiating OAuth flow")
-                logger.warning("A browser window will open for Schwab authentication...")
-                
-                self.client = auth.client_from_manual_flow(
-                    api_key=Config.SCHWAB_API_KEY,
-                    app_secret=Config.SCHWAB_API_SECRET,
-                    callback_url=Config.SCHWAB_CALLBACK_URL,
-                    token_path=str(self.token_path)
-                )
-                logger.info(f"Schwab API authentication successful (token saved to {self.token_path})")
-            
-            return True
+                # No token file - user needs to authenticate via Settings tab
+                logger.warning("No token file found - authentication required")
+                logger.warning("Please go to Settings tab and click 'Re-authenticate with Schwab'")
+                self.client = None
+                return False
             
         except Exception as e:
             logger.error(f"Schwab authentication failed: {e}")
             logger.error("Make sure SCHWAB_API_KEY and SCHWAB_API_SECRET are set correctly")
-            raise
+            self.client = None
+            return False
     
     def get_token_expiry(self) -> Optional[str]:
         """
@@ -215,22 +212,54 @@ class SchwabClient:
             logger.info(f"Extracted authorization code from callback URL")
             
             # Exchange auth code for token
+            # Note: schwab-py doesn't have a direct method for this, so we use the
+            # token exchange functionality embedded in client_from_manual_flow
+            # but we'll manually exchange the token using requests
             logger.info("Exchanging authorization code for access token...")
-            self.client = auth.client_from_access_functions(
-                api_key=Config.SCHWAB_API_KEY,
-                app_secret=Config.SCHWAB_API_SECRET,
-                callback_url=Config.SCHWAB_CALLBACK_URL,
-                token_path=str(self.token_path),
-                asyncio=False
-            )
             
-            # Manually fetch token using auth code
-            self.client = auth.client_from_received_code(
+            import requests
+            import json
+            
+            # Exchange authorization code for access/refresh tokens
+            token_url = "https://api.schwabapi.com/v1/oauth/token"
+            
+            token_data = {
+                'grant_type': 'authorization_code',
+                'code': auth_code,
+                'redirect_uri': Config.SCHWAB_CALLBACK_URL
+            }
+            
+            # Use basic auth with API key and secret
+            import base64
+            credentials = f"{Config.SCHWAB_API_KEY}:{Config.SCHWAB_API_SECRET}"
+            encoded_credentials = base64.b64encode(credentials.encode()).decode()
+            
+            headers = {
+                'Authorization': f'Basic {encoded_credentials}',
+                'Content-Type': 'application/x-www-form-urlencoded'
+            }
+            
+            response = requests.post(token_url, data=token_data, headers=headers)
+            
+            if response.status_code != 200:
+                raise Exception(f"Token exchange failed: {response.status_code} - {response.text}")
+            
+            token_dict = response.json()
+            
+            # Save token to file
+            import time
+            token_dict['creation_timestamp'] = time.time()
+            
+            with open(self.token_path, 'w') as f:
+                json.dump(token_dict, f)
+            
+            logger.info(f"Token saved to {self.token_path}")
+            
+            # Now load the client from the token file
+            self.client = auth.client_from_token_file(
+                token_path=str(self.token_path),
                 api_key=Config.SCHWAB_API_KEY,
-                app_secret=Config.SCHWAB_API_SECRET,
-                callback_url=Config.SCHWAB_CALLBACK_URL,
-                received_code=auth_code,
-                token_path=str(self.token_path)
+                app_secret=Config.SCHWAB_API_SECRET
             )
             
             logger.info(f"Authentication successful (token saved to {self.token_path})")

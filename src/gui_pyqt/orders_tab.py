@@ -87,7 +87,7 @@ class OrdersTab(QWidget):
         
         # Refresh chip
         self.refresh_btn = ChipButton(
-            text="Refresh from Excel",
+            text="Reload from Excel",
             icon="mdi6.microsoft-excel",
             color="#2196F3",
             icon_size=24
