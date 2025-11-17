@@ -22,9 +22,9 @@ def create_deployment_package():
     
     # Paths
     dist_folder = Path("dist/ShaolinTrading")
-    package_folder = Path("ShaolինTrading_Package")
+    package_folder = Path("ShaolinTrading_Package")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    zip_name = f"ShaolινTrading_Deployment_{timestamp}.zip"
+    zip_name = f"ShaolinTrading_Deployment_{timestamp}.zip"
     
     # Check if build exists
     if not dist_folder.exists():
@@ -42,7 +42,7 @@ def create_deployment_package():
     
     # Copy PyInstaller output
     print("📋 Copying executable and dependencies...")
-    app_folder = package_folder / "ShaolինTrading"
+    app_folder = package_folder / "ShaolinTrading"
     shutil.copytree(dist_folder, app_folder)
     
     # Create necessary directories
