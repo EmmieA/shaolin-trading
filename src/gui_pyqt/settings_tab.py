@@ -3,7 +3,7 @@ Settings tab - configuration and preferences.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox
+    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea
 )
 from PyQt6.QtCore import Qt
 from pathlib import Path
@@ -28,8 +28,23 @@ class SettingsTab(QWidget):
     
     def init_ui(self):
         """Initialize user interface."""
+        # Main layout for the tab
+        main_layout = QVBoxLayout()
+        self.setLayout(main_layout)
+        
+        # Create scroll area
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        main_layout.addWidget(scroll)
+        
+        # Create content widget
+        content_widget = QWidget()
+        scroll.setWidget(content_widget)
+        
+        # Content layout
         layout = QVBoxLayout()
-        self.setLayout(layout)
+        content_widget.setLayout(layout)
         
         # Header
         header = QLabel("<h2>Settings</h2>")
