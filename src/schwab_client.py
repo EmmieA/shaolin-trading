@@ -12,6 +12,11 @@ from src.utils.validator import Order
 from config import Config
 
 
+class Schwab401Error(Exception):
+    """Exception raised when Schwab API returns 401 Unauthorized."""
+    pass
+
+
 def get_account_hash_mapping() -> Dict[str, str]:
     """
     Get account name to hash mapping from environment variables.
@@ -114,6 +119,75 @@ class SchwabClient:
             logger.error("Make sure SCHWAB_API_KEY and SCHWAB_API_SECRET are set correctly")
             raise
     
+    def get_token_expiry(self) -> Optional[str]:
+        """
+        Get the refresh token expiration date.
+        
+        Returns:
+            ISO format date string or None if not available
+        """
+        if self.paper_trading:
+            return None
+        
+        try:
+            if not self.token_path.exists():
+                return None
+            
+            import json
+            with open(self.token_path, 'r') as f:
+                token_data = json.load(f)
+            
+            # Schwab tokens expire in 7 days
+            # Look for creation_timestamp or use file modification time
+            creation_time = token_data.get('creation_timestamp')
+            if creation_time:
+                from datetime import datetime, timedelta
+                expiry = datetime.fromtimestamp(creation_time) + timedelta(days=7)
+                return expiry.isoformat()
+            
+            # Fallback to file modification time
+            import os
+            from datetime import datetime, timedelta
+            mtime = os.path.getmtime(self.token_path)
+            expiry = datetime.fromtimestamp(mtime) + timedelta(days=7)
+            return expiry.isoformat()
+            
+        except Exception as e:
+            logger.error(f"Failed to get token expiry: {e}")
+            return None
+    
+    def force_reauthenticate(self):
+        """
+        Force re-authentication by deleting token and running OAuth flow.
+        This is useful when the refresh token expires.
+        """
+        if self.paper_trading:
+            logger.warning("Paper trading mode - no authentication needed")
+            return True
+        
+        try:
+            # Delete existing token
+            if self.token_path.exists():
+                logger.info(f"Deleting existing token file: {self.token_path}")
+                self.token_path.unlink()
+            
+            # Run authentication flow
+            logger.info("Initiating OAuth flow for re-authentication...")
+            logger.warning("A browser window will open for Schwab authentication...")
+            
+            self.client = auth.client_from_manual_flow(
+                api_key=Config.SCHWAB_API_KEY,
+                app_secret=Config.SCHWAB_API_SECRET,
+                callback_url=Config.SCHWAB_CALLBACK_URL,
+                token_path=str(self.token_path)
+            )
+            logger.info(f"Re-authentication successful (token saved to {self.token_path})")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Re-authentication failed: {e}")
+            raise
+    
     def submit_orders(self, orders: List[Order]) -> Dict[str, Any]:
         """
         Submit orders to Schwab.
@@ -171,6 +245,11 @@ class SchwabClient:
                         'response_code': response.status_code
                     })
                 else:
+                    # Check for 401 authentication error
+                    if response.status_code == 401:
+                        logger.error("Order submission failed - 401 Unauthorized (token expired)")
+                        raise Schwab401Error("Authentication token expired. Please re-authenticate.")
+                    
                     logger.error(f"Order submission failed - Status: {response.status_code}")
                     results.append({
                         'order': order,
@@ -540,11 +619,17 @@ class SchwabClient:
             if response.status_code == 200:
                 logger.info(f"✓ Order {order_id} cancelled successfully")
                 return True
+            elif response.status_code == 401:
+                logger.error("Cancel order failed - 401 Unauthorized (token expired)")
+                raise Schwab401Error("Authentication token expired. Please re-authenticate.")
             else:
                 logger.error(f"Failed to cancel order {order_id} - Status: {response.status_code}")
                 logger.error(f"Response: {response.text}")
                 return False
         
+        except Schwab401Error:
+            # Re-raise 401 errors so they can be handled by the caller
+            raise
         except Exception as e:
             logger.error(f"Exception while cancelling order {order_id}: {e}")
             return False

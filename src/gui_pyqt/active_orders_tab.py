@@ -18,7 +18,7 @@ from src.database.db import OrderDatabase
 from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
-from src.schwab_client import SchwabClient
+from src.schwab_client import SchwabClient, Schwab401Error
 from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton
 from src.gui_pyqt.spacing import add_vertical_spacer
 
@@ -30,17 +30,19 @@ class ActiveOrdersTab(QWidget):
     order_cancelled = pyqtSignal(int)  # order_id
     order_replaced = pyqtSignal(int, int)  # old_id, new_id
     
-    def __init__(self, db: OrderDatabase, schwab_client=None):
+    def __init__(self, db: OrderDatabase, schwab_client=None, main_window=None):
         """
         Initialize active orders tab.
         
         Args:
             db: OrderDatabase instance
             schwab_client: Shared SchwabClient instance (optional)
+            main_window: Reference to MainWindow for 401 handling (optional)
         """
         super().__init__()
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
+        self.main_window = main_window  # For 401 error handling
         
         # If no shared client provided, create our own (fallback)
         if not self.schwab_client:
@@ -524,6 +526,20 @@ class ActiveOrdersTab(QWidget):
             # Refresh display
             self.refresh()
             
+        except Schwab401Error as e:
+            # Handle 401 authentication error
+            self.status_label.setText("❌ Authentication expired")
+            
+            # Prompt user to re-authenticate via MainWindow
+            if self.main_window and hasattr(self.main_window, 'handle_401_error'):
+                self.main_window.handle_401_error()
+            else:
+                QMessageBox.critical(
+                    self,
+                    "Authentication Expired",
+                    f"{str(e)}\n\nPlease go to Settings and click 'Re-authenticate with Schwab'."
+                )
+            
         except Exception as e:
             self.status_label.setText(f"❌ Cancel failed: {str(e)}")
             QMessageBox.critical(self, "Cancel Failed", f"Failed to cancel orders:\n\n{str(e)}")
@@ -714,6 +730,20 @@ class ActiveOrdersTab(QWidget):
             
             # Refresh display
             self.refresh()
+            
+        except Schwab401Error as e:
+            # Handle 401 authentication error
+            self.status_label.setText("❌ Authentication expired")
+            
+            # Prompt user to re-authenticate via MainWindow
+            if self.main_window and hasattr(self.main_window, 'handle_401_error'):
+                self.main_window.handle_401_error()
+            else:
+                QMessageBox.critical(
+                    self,
+                    "Authentication Expired",
+                    f"{str(e)}\n\nPlease go to Settings and click 'Re-authenticate with Schwab'."
+                )
             
         except Exception as e:
             self.status_label.setText(f"❌ Replace failed: {str(e)}")

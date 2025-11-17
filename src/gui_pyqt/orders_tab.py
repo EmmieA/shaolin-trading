@@ -14,7 +14,7 @@ import qtawesome as qta
 from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
-from src.schwab_client import SchwabClient
+from src.schwab_client import SchwabClient, Schwab401Error
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
 from src.gui_pyqt.components import TabTitle, ChipButton
@@ -27,17 +27,19 @@ class OrdersTab(QWidget):
     # Signal emitted when orders are submitted
     orders_submitted = pyqtSignal(list)
     
-    def __init__(self, db: OrderDatabase, schwab_client=None):
+    def __init__(self, db: OrderDatabase, schwab_client=None, main_window=None):
         """
         Initialize orders tab.
         
         Args:
             db: OrderDatabase instance
             schwab_client: Shared SchwabClient instance (optional)
+            main_window: Reference to MainWindow for 401 handling (optional)
         """
         super().__init__()
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
+        self.main_window = main_window  # For 401 error handling
         self.all_orders = []  # All orders from Excel
         self.symbol_data = {}  # Organized by symbol
         self.account_names = []  # List of account names
@@ -802,6 +804,21 @@ class OrdersTab(QWidget):
             self.info_label.setText("Orders submitted. Load new orders from Excel.")
             
             logger.info(f"Successfully submitted {len(orders_to_submit)} orders")
+            
+        except Schwab401Error as e:
+            # Handle 401 authentication error
+            self.status_label.setText("❌ Authentication expired")
+            self.set_submit_button_enabled(True)
+            
+            # Prompt user to re-authenticate via MainWindow
+            if self.main_window and hasattr(self.main_window, 'handle_401_error'):
+                self.main_window.handle_401_error()
+            else:
+                QMessageBox.critical(
+                    self,
+                    "Authentication Expired",
+                    f"{str(e)}\n\nPlease go to Settings and click 'Re-authenticate with Schwab'."
+                )
             
         except Exception as e:
             self.status_label.setText(f"❌ Submission failed: {str(e)}")

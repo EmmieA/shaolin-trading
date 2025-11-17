@@ -15,9 +15,15 @@ from config import Config
 class SettingsTab(QWidget):
     """Tab for application settings."""
     
-    def __init__(self):
-        """Initialize settings tab."""
+    def __init__(self, schwab_client=None):
+        """
+        Initialize settings tab.
+        
+        Args:
+            schwab_client: Shared SchwabClient instance (optional)
+        """
         super().__init__()
+        self.schwab_client = schwab_client
         self.init_ui()
     
     def init_ui(self):
@@ -83,6 +89,36 @@ class SettingsTab(QWidget):
         
         trading_group.setLayout(trading_layout)
         layout.addWidget(trading_group)
+        
+        # Schwab authentication group
+        auth_group = QGroupBox("Schwab Authentication")
+        auth_layout = QVBoxLayout()
+        
+        # Token expiry display
+        expiry_layout = QHBoxLayout()
+        expiry_layout.addWidget(QLabel("Token Expiry:"))
+        self.token_expiry_label = QLabel("Loading...")
+        self.token_expiry_label.setStyleSheet("font-weight: bold;")
+        expiry_layout.addWidget(self.token_expiry_label)
+        expiry_layout.addStretch()
+        auth_layout.addLayout(expiry_layout)
+        
+        # Re-authenticate button
+        reauth_btn = QPushButton("🔐 Re-authenticate with Schwab")
+        reauth_btn.clicked.connect(self.reauthenticate)
+        reauth_btn.setToolTip("Force re-authentication if your token has expired or you're having API issues")
+        auth_layout.addWidget(reauth_btn)
+        
+        # Refresh token button
+        refresh_token_btn = QPushButton("🔄 Refresh Token Info")
+        refresh_token_btn.clicked.connect(self.refresh_token_info)
+        auth_layout.addWidget(refresh_token_btn)
+        
+        auth_group.setLayout(auth_layout)
+        layout.addWidget(auth_group)
+        
+        # Load initial token info
+        self.refresh_token_info()
         
         # Account mappings group
         mappings_group = QGroupBox("Account Mappings")
@@ -160,6 +196,113 @@ class SettingsTab(QWidget):
             
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Error testing mappings:\n\n{str(e)}")
+    
+    def refresh_token_info(self):
+        """Refresh the token expiry information display."""
+        if not self.schwab_client:
+            self.token_expiry_label.setText("No Schwab client available")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: gray;")
+            return
+        
+        if Config.PAPER_TRADING:
+            self.token_expiry_label.setText("N/A (Paper Trading Mode)")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: gray;")
+            return
+        
+        try:
+            expiry_str = self.schwab_client.get_token_expiry()
+            
+            if not expiry_str:
+                self.token_expiry_label.setText("Not authenticated")
+                self.token_expiry_label.setStyleSheet("font-weight: bold; color: red;")
+                return
+            
+            # Parse and format the expiry date
+            from datetime import datetime
+            expiry = datetime.fromisoformat(expiry_str)
+            now = datetime.now()
+            days_until_expiry = (expiry - now).days
+            
+            formatted_expiry = expiry.strftime("%Y-%m-%d %I:%M %p")
+            
+            # Color code based on how soon it expires
+            if days_until_expiry < 1:
+                color = "red"
+                status = "⚠️ EXPIRED"
+            elif days_until_expiry < 2:
+                color = "orange"
+                status = f"⚠️ Expires in {days_until_expiry} day"
+            elif days_until_expiry < 3:
+                color = "orange"
+                status = f"Expires in {days_until_expiry} days"
+            else:
+                color = "green"
+                status = f"✅ Expires in {days_until_expiry} days"
+            
+            self.token_expiry_label.setText(f"{formatted_expiry} ({status})")
+            self.token_expiry_label.setStyleSheet(f"font-weight: bold; color: {color};")
+            
+        except Exception as e:
+            logger.error(f"Failed to refresh token info: {e}")
+            self.token_expiry_label.setText("Error reading token")
+            self.token_expiry_label.setStyleSheet("font-weight: bold; color: red;")
+    
+    def reauthenticate(self):
+        """Force re-authentication with Schwab."""
+        if not self.schwab_client:
+            QMessageBox.warning(
+                self,
+                "No Client",
+                "No Schwab client is available for re-authentication."
+            )
+            return
+        
+        if Config.PAPER_TRADING:
+            QMessageBox.information(
+                self,
+                "Paper Trading Mode",
+                "Re-authentication is not needed in paper trading mode."
+            )
+            return
+        
+        # Confirm action
+        reply = QMessageBox.question(
+            self,
+            "Re-authenticate with Schwab",
+            "This will delete your current token and open a browser window for Schwab login.\n\n"
+            "Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        
+        try:
+            self.status_label.setText("Re-authenticating...")
+            logger.info("User initiated re-authentication from Settings")
+            
+            # Force re-authentication
+            self.schwab_client.force_reauthenticate()
+            
+            # Refresh token display
+            self.refresh_token_info()
+            
+            self.status_label.setText("✅ Re-authentication successful!")
+            QMessageBox.information(
+                self,
+                "Success",
+                "Re-authentication successful!\n\nYour new token is valid for 7 days."
+            )
+            
+        except Exception as e:
+            logger.error(f"Re-authentication failed: {e}")
+            self.status_label.setText("❌ Re-authentication failed")
+            QMessageBox.critical(
+                self,
+                "Re-authentication Failed",
+                f"Failed to re-authenticate with Schwab:\n\n{str(e)}\n\n"
+                f"Check the logs for more details."
+            )
     
     def show_info(self):
         """Show application info."""

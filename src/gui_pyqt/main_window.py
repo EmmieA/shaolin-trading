@@ -61,11 +61,11 @@ class MainWindow(QMainWindow):
         self.tabs.setIconSize(QSize(24, 24))  # Set icon size (width, height) in pixels
         layout.addWidget(self.tabs)
         
-        # Create tabs (pass shared Schwab client to tabs that need it)
-        self.orders_tab = OrdersTab(self.db, self.schwab_client)
-        self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client)
+        # Create tabs (pass shared Schwab client and self reference for 401 handling)
+        self.orders_tab = OrdersTab(self.db, self.schwab_client, self)
+        self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client, self)
         self.history_tab = HistoryTab(self.db)
-        self.settings_tab = SettingsTab()
+        self.settings_tab = SettingsTab(self.schwab_client)
         
         # Add tabs
         self.tabs.addTab(self.orders_tab, "Submit Orders")
@@ -170,6 +170,52 @@ class MainWindow(QMainWindow):
             "<br>"
             f"<p><b>Paper Trading Mode:</b> {'ON' if Config.PAPER_TRADING else 'OFF'}</p>"
         )
+    
+    def handle_401_error(self):
+        """
+        Handle 401 authentication errors by prompting user to re-authenticate.
+        
+        Returns:
+            True if user re-authenticated successfully, False otherwise
+        """
+        logger.warning("401 error detected - token may be expired")
+        
+        reply = QMessageBox.question(
+            self,
+            "Authentication Expired",
+            "Your Schwab session has expired.\n\n"
+            "Would you like to re-authenticate now?\n\n"
+            "(A browser window will open for Schwab login)",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            return False
+        
+        try:
+            # Force re-authentication
+            self.schwab_client.force_reauthenticate()
+            
+            # Refresh token display in Settings tab if visible
+            if hasattr(self.settings_tab, 'refresh_token_info'):
+                self.settings_tab.refresh_token_info()
+            
+            QMessageBox.information(
+                self,
+                "Success",
+                "Re-authentication successful!\n\nPlease try your action again."
+            )
+            return True
+            
+        except Exception as e:
+            logger.error(f"Re-authentication failed: {e}")
+            QMessageBox.critical(
+                self,
+                "Re-authentication Failed",
+                f"Failed to re-authenticate:\n\n{str(e)}\n\n"
+                f"You may need to check your API credentials in the .env file."
+            )
+            return False
     
     def closeEvent(self, event):
         """Handle window close event."""
