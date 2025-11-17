@@ -80,6 +80,7 @@ class OrdersTab(QWidget):
             icon_size=24
         )
         self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
+        self.load_sell_btn.setEnabled(False)  # Disable until Sell sheet is ready
         button_layout.addWidget(self.load_sell_btn)
         
         # Spacing between chips
