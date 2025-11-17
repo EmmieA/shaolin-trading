@@ -40,6 +40,13 @@ class ActiveOrdersTab(QWidget):
         super().__init__()
         self.db = db
         self.schwab_client = SchwabClient()
+        
+        # Authenticate Schwab client (needed for cancel/replace operations)
+        try:
+            self.schwab_client.authenticate()
+        except Exception as e:
+            logger.error(f"Failed to authenticate Schwab client: {e}")
+        
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
@@ -71,7 +78,7 @@ class ActiveOrdersTab(QWidget):
         button_layout.addWidget(self.refresh_btn)
         
         self.clear_all_btn = ChipButton(
-            text="Clear All Orders",
+            text="Empty Order Database",
             icon="mdi6.delete-sweep",
             color="#F44336",
             icon_size=24

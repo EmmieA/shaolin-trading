@@ -502,7 +502,8 @@ class SchwabClient:
             logger.info(f"Cancelling order {order_id} in account {account_name} (hash: {account_hash[:8]}...)")
             
             # Call Schwab API to cancel the order
-            response = self.client.cancel_order(account_hash, order_id)
+            # schwab-py expects: cancel_order(order_id, account_hash) - order_id FIRST!
+            response = self.client.cancel_order(order_id, account_hash)
             
             if response.status_code == 200:
                 logger.info(f"✓ Order {order_id} cancelled successfully")
