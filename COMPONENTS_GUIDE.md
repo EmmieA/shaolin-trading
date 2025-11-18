@@ -213,6 +213,82 @@ layout.addWidget(card)
 - Border: Rounded corners (8px)
 - Padding: Configurable
 
+### 8. **StyledCheckboxItem** - Theme-independent checkbox for tables
+```python
+from src.gui_pyqt.components import StyledCheckboxItem
+
+# Create a checkbox for a table cell (default size: 24px)
+checkbox = StyledCheckboxItem()
+table.setItem(row, col, checkbox)
+
+# Create with custom icon size
+checkbox = StyledCheckboxItem(icon_size=28)
+table.setItem(row, 0, checkbox)
+
+# Check the state
+if checkbox.checkState() == Qt.CheckState.Checked:
+    # Do something with checked items
+    process_order(row)
+
+# Set check state
+checkbox.setCheckState(Qt.CheckState.Checked)
+checkbox.setCheckState(Qt.CheckState.Unchecked)
+
+# Toggle programmatically
+checkbox.toggle()
+
+# Don't forget to set the table's icon size to match!
+table.setIconSize(QSize(28, 28))
+```
+
+**Visual Appearance:**
+- **Unchecked**: Gray square outline (empty, no fill, no icon) using `mdi6.checkbox-blank-outline`
+- **Checked**: Green square with white checkmark using `mdi6.checkbox-marked` (rounded corners, Material Design style)
+- Color: #28a745 (green) when checked, #6c757d (gray) when unchecked
+- Consistent across all Windows themes (doesn't inherit system checkbox styling)
+
+**Why Use This?**
+Unlike native Qt checkboxes that inherit system theme (which may have poor visibility or hide checkmarks), this provides explicit Material Design styling with guaranteed visibility.
+
+**Important Notes:**
+- Must set `table.setIconSize(QSize(width, height))` on the QTableWidget for icons to display at correct size
+- Not selectable (prevents red border when clicked)
+- Uses Material Design Icons (mdi6) for consistency with the rest of the app
+- Click handling must be implemented separately (see example below)
+
+**Full Example with Click Handling:**
+```python
+from PyQt6.QtWidgets import QTableWidget
+from PyQt6.QtCore import QSize
+from src.gui_pyqt.components import StyledCheckboxItem
+
+# Create table
+table = QTableWidget()
+table.setIconSize(QSize(28, 28))  # Set icon size for checkboxes
+
+# Connect click handler for toggling
+table.cellClicked.connect(self._handle_cell_click)
+
+# Populate checkboxes
+for row in range(table.rowCount()):
+    checkbox = StyledCheckboxItem(icon_size=28)
+    table.setItem(row, 0, checkbox)
+
+# Click handler
+def _handle_cell_click(self, row, col):
+    """Toggle checkbox when clicked."""
+    if col == 0:  # Checkbox column
+        checkbox_item = self.table.item(row, col)
+        if isinstance(checkbox_item, StyledCheckboxItem):
+            checkbox_item.toggle()
+```
+
+**Use Cases:**
+- Include/exclude checkboxes in order submission tables
+- Multi-select lists where visibility is critical
+- Any table where native checkboxes look poor on user's Windows theme
+- Tables that need consistent checkbox appearance across different machines
+
 ## Usage Patterns
 
 ### Pattern 1: Custom Widget Class (Recommended for complex components)
