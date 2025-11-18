@@ -104,12 +104,16 @@ class SchwabClient:
                 # Prevent schwab-py from triggering interactive OAuth flows
                 # by catching any exceptions that occur during token loading
                 try:
+                    # Load client with automatic token refresh enabled
+                    # The asyncio=False parameter ensures token refresh happens automatically
                     self.client = auth.client_from_token_file(
                         token_path=str(self.token_path),
                         api_key=Config.SCHWAB_API_KEY,
-                        app_secret=Config.SCHWAB_API_SECRET
+                        app_secret=Config.SCHWAB_API_SECRET,
+                        asyncio=False  # Enables automatic token refresh
                     )
                     logger.info("Schwab API authentication successful (from token file)")
+                    logger.info("Access token auto-refresh enabled (30-minute access tokens will refresh automatically)")
                     return True
                 except Exception as token_error:
                     # Token is likely expired or invalid
@@ -333,6 +337,91 @@ class SchwabClient:
             logger.error(f"Re-authentication failed: {e}")
             raise
     
+    def _refresh_token_if_needed(self):
+        """
+        Check token age and refresh if expired.
+        CRITICAL: Preserves refresh_token when Schwab doesn't return a new one.
+        """
+        if not self.client or not self.token_path.exists():
+            return
+        
+        try:
+            import json
+            import time
+            import base64
+            import requests
+            
+            with open(self.token_path, 'r') as f:
+                token_data = json.load(f)
+            
+            # Check token age (access tokens last 30 minutes = 1800 seconds)
+            creation_time = token_data.get('creation_timestamp', 0)
+            token_age = time.time() - creation_time
+            expires_in = token_data.get('token', {}).get('expires_in', 1800)
+            
+            # Refresh if token is within 5 minutes of expiry
+            if token_age < (expires_in - 300):
+                logger.debug(f"Token is fresh ({token_age/60:.1f} min old)")
+                return
+            
+            logger.info(f"Token is {token_age/60:.1f} min old - refreshing...")
+            
+            # Get refresh token
+            refresh_token = token_data.get('token', {}).get('refresh_token')
+            if not refresh_token:
+                raise Schwab401Error("No refresh token available")
+            
+            # Call Schwab OAuth API to refresh
+            credentials = f"{Config.SCHWAB_API_KEY}:{Config.SCHWAB_API_SECRET}"
+            encoded_creds = base64.b64encode(credentials.encode()).decode()
+            
+            response = requests.post(
+                "https://api.schwabapi.com/v1/oauth/token",
+                headers={
+                    'Authorization': f'Basic {encoded_creds}',
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                data={
+                    'grant_type': 'refresh_token',
+                    'refresh_token': refresh_token
+                }
+            )
+            
+            if response.status_code != 200:
+                logger.error(f"Token refresh failed: {response.status_code}")
+                raise Schwab401Error("Failed to refresh token - please re-authenticate")
+            
+            new_token = response.json()
+            
+            # CRITICAL FIX: Preserve old refresh_token if not returned
+            # (discovered from Schwab-API-OAuth-Manager reference implementation)
+            if 'refresh_token' not in new_token:
+                new_token['refresh_token'] = refresh_token
+                logger.info("Preserved refresh_token (not returned by Schwab)")
+            
+            # Update token file
+            token_data['token'] = new_token
+            token_data['creation_timestamp'] = time.time()
+            
+            with open(self.token_path, 'w') as f:
+                json.dump(token_data, f, indent=2)
+            
+            # Reload client with refreshed token
+            self.client = auth.client_from_token_file(
+                token_path=str(self.token_path),
+                api_key=Config.SCHWAB_API_KEY,
+                app_secret=Config.SCHWAB_API_SECRET,
+                asyncio=False
+            )
+            
+            logger.info("✓ Token refreshed successfully")
+            
+        except Schwab401Error:
+            raise
+        except Exception as e:
+            logger.error(f"Token refresh error: {e}")
+            raise Schwab401Error(f"Token refresh failed: {e}")
+    
     def submit_orders(self, orders: List[Order]) -> Dict[str, Any]:
         """
         Submit orders to Schwab.
@@ -348,6 +437,9 @@ class SchwabClient:
         """
         if self.paper_trading:
             return self._simulate_orders(orders)
+        
+        # Refresh token if needed before submitting orders
+        self._refresh_token_if_needed()
         
         try:
             results = []
@@ -648,6 +740,8 @@ class SchwabClient:
         if self.paper_trading:
             return {'account_hash': account_hash, 'status': 'SIMULATED'}
         
+        self._refresh_token_if_needed()
+        
         try:
             response = self.client.get_account(
                 account_hash=account_hash,
@@ -681,6 +775,8 @@ class SchwabClient:
                 'status': 'SIMULATED'
             }
         
+        self._refresh_token_if_needed()
+        
         try:
             response = self.client.get_quote(symbol)
             
@@ -707,6 +803,8 @@ class SchwabClient:
         if self.paper_trading:
             logger.info(f"Skipping account validation (paper trading): {account_names}")
             return True
+        
+        self._refresh_token_if_needed()
         
         try:
             # Get all account hashes
@@ -748,6 +846,8 @@ class SchwabClient:
         if self.paper_trading:
             logger.warning(f"PAPER TRADING: Would cancel order {order_id} in account {account_name}")
             return True
+        
+        self._refresh_token_if_needed()
         
         try:
             account_hash = get_account_hash(account_name)

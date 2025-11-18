@@ -11,8 +11,13 @@ Output will be in: dist/ShaolinTrading/
 
 import sys
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 block_cipher = None
+
+# Collect ALL PyQt6 modules, data files, and binaries
+pyqt6_datas, pyqt6_binaries, pyqt6_hiddenimports = collect_all('PyQt6')
+qtawesome_datas, qtawesome_binaries, qtawesome_hiddenimports = collect_all('qtawesome')
 
 # Collect all source files
 src_files = [
@@ -21,23 +26,36 @@ src_files = [
     ('assets', 'assets'),
 ]
 
+# Add PyQt6 and qtawesome data files
+src_files.extend(pyqt6_datas)
+src_files.extend(qtawesome_datas)
+
 # Hidden imports that PyInstaller might miss
 hidden_imports = [
-    'PyQt6.QtCore',
-    'PyQt6.QtGui', 
-    'PyQt6.QtWidgets',
-    'PyQt6.QtCharts',
-    'qtawesome',
-    'qtawesome.iconic_font',
+    # Logging
     'loguru',
+    'loguru._logger',
+    # Excel
     'xlwings',
     'openpyxl',
+    'openpyxl.cell',
+    'openpyxl.styles',
+    # Schwab API
     'schwab',
+    'schwab.auth',
+    'schwab.client',
+    'schwab.orders',
+    'schwab.orders.common',
+    'schwab.orders.equities',
+    # Other dependencies
     'dotenv',
     'pydantic',
     'pydantic_core',
     'requests',
     'psutil',
+    'json',
+    'sqlite3',
+    # Application modules
     'src.gui_pyqt.main_window',
     'src.gui_pyqt.orders_tab',
     'src.gui_pyqt.active_orders_tab',
@@ -55,10 +73,19 @@ hidden_imports = [
     'src.utils.validator',
 ]
 
+# Add all PyQt6 and qtawesome hidden imports from collect_all
+hidden_imports.extend(pyqt6_hiddenimports)
+hidden_imports.extend(qtawesome_hiddenimports)
+
+# Combine binaries
+all_binaries = []
+all_binaries.extend(pyqt6_binaries)
+all_binaries.extend(qtawesome_binaries)
+
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
+    binaries=all_binaries,
     datas=src_files,
     hiddenimports=hidden_imports,
     hookspath=[],

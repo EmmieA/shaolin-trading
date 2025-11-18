@@ -1,6 +1,7 @@
 # GUI Framework
-PyQt6>=6.6.0
-PyQt6-Charts>=6.6.0
+# Note: Pinned to 6.7.x for PyInstaller compatibility
+PyQt6==6.7.1
+PyQt6-Charts==6.7.0
 QtAwesome>=1.3.0
 
 # Excel Integration
