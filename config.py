@@ -17,18 +17,25 @@ else:
 # Load environment variables from .env file in the app directory
 env_path = app_dir / '.env'
 
-# Debug: print to help troubleshoot
-print(f"Looking for .env at: {env_path}")
-print(f".env exists: {env_path.exists()}")
+# We need to set up a simple file logger before loguru is configured
+import logging
+debug_logger = logging.getLogger('config_debug')
+debug_logger.setLevel(logging.INFO)
+if not debug_logger.handlers:
+    handler = logging.FileHandler(app_dir / 'config_debug.log', mode='w')
+    handler.setFormatter(logging.Formatter('%(message)s'))
+    debug_logger.addHandler(handler)
+
+debug_logger.info(f"Looking for .env at: {env_path}")
+debug_logger.info(f".env exists: {env_path.exists()}")
+debug_logger.info(f"sys.frozen: {getattr(sys, 'frozen', False)}")
+debug_logger.info(f"app_dir: {app_dir}")
 
 if env_path.exists():
     load_dotenv(dotenv_path=env_path)
-    print(f"Loaded .env file from: {env_path}")
+    debug_logger.info(f"Loaded .env file from: {env_path}")
 else:
-    print(f"WARNING: .env file not found at {env_path}")
-
-print(f"sys.frozen: {getattr(sys, 'frozen', False)}")
-print(f"app_dir: {app_dir}")
+    debug_logger.info(f"WARNING: .env file not found at {env_path}")
 
 class Config:
     """Application configuration."""
@@ -98,6 +105,6 @@ class Config:
             return False
 
 # Debug output - show what was loaded
-print(f"SCHWAB_API_KEY set: {bool(Config.SCHWAB_API_KEY)}")
-print(f"EXCEL_FILE_PATH: {Config.EXCEL_FILE_PATH}")
+debug_logger.info(f"SCHWAB_API_KEY set: {bool(Config.SCHWAB_API_KEY)}")
+debug_logger.info(f"EXCEL_FILE_PATH: {Config.EXCEL_FILE_PATH}")
 
