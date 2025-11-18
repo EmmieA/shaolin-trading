@@ -16,7 +16,19 @@ else:
 
 # Load environment variables from .env file in the app directory
 env_path = app_dir / '.env'
-load_dotenv(dotenv_path=env_path)
+
+# Debug: print to help troubleshoot
+print(f"Looking for .env at: {env_path}")
+print(f".env exists: {env_path.exists()}")
+
+if env_path.exists():
+    load_dotenv(dotenv_path=env_path)
+    print(f"Loaded .env file from: {env_path}")
+else:
+    print(f"WARNING: .env file not found at {env_path}")
+
+print(f"sys.frozen: {getattr(sys, 'frozen', False)}")
+print(f"app_dir: {app_dir}")
 
 class Config:
     """Application configuration."""
@@ -84,4 +96,8 @@ class Config:
             return True
         except ValueError:
             return False
+
+# Debug output - show what was loaded
+print(f"SCHWAB_API_KEY set: {bool(Config.SCHWAB_API_KEY)}")
+print(f"EXCEL_FILE_PATH: {Config.EXCEL_FILE_PATH}")
 
