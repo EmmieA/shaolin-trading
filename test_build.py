@@ -47,7 +47,8 @@ def test_build():
         size_mb = exe_path.stat().st_size / (1024 * 1024)
         print(f"   Size: {size_mb:.1f} MB")
     
-    # Check for critical files/folders
+    # Check for critical files/folders (PyInstaller puts them in _internal)
+    internal_folder = dist_folder / "_internal"
     critical_items = [
         ("config.py", "file"),
         ("src", "folder"),
@@ -56,14 +57,14 @@ def test_build():
     
     print("\nChecking critical files...")
     for item_name, item_type in critical_items:
-        item_path = dist_folder / item_name
+        item_path = internal_folder / item_name
         if not item_path.exists():
             warnings.append(f"⚠️  Missing {item_type}: {item_name}")
         else:
             print(f"✅ Found {item_type}: {item_name}")
     
     # Check for asset files
-    assets_folder = dist_folder / "assets"
+    assets_folder = internal_folder / "assets"
     if assets_folder.exists():
         checkmark_svg = assets_folder / "checkmark.svg"
         if checkmark_svg.exists():
@@ -72,7 +73,7 @@ def test_build():
             warnings.append("⚠️  Missing: assets/checkmark.svg (UI may look wrong)")
     
     # Check for src structure
-    src_folder = dist_folder / "src"
+    src_folder = internal_folder / "src"
     if src_folder.exists():
         src_items = [
             "gui_pyqt",

@@ -8,11 +8,27 @@ Expected layout:
 """
 from pathlib import Path
 from typing import Dict, List, Any, Optional
-import xlwings as xw
 from loguru import logger
 
 from config import Config
 from src.utils.validator import OrderValidator
+
+# Lazy import xlwings to avoid COM initialization errors on startup
+# xlwings will only be imported when actually needed
+xw = None
+
+def _ensure_xlwings():
+    """Import xlwings only when needed."""
+    global xw
+    if xw is None:
+        try:
+            import xlwings as xlwings_module
+            xw = xlwings_module
+        except Exception as e:
+            raise ImportError(
+                f"Failed to import xlwings. Make sure Excel is installed. Error: {e}"
+            )
+    return xw
 
 
 class ExcelMatrixReader:
@@ -52,6 +68,8 @@ class ExcelMatrixReader:
         Raises:
             ValueError: If data validation fails
         """
+        _ensure_xlwings()  # Import xlwings only when needed
+        
         sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
         
         app = None
@@ -360,8 +378,7 @@ class ExcelMatrixReader:
         Returns:
             List of account names in Excel order
         """
-        import xlwings as xw
-        from pathlib import Path
+        _ensure_xlwings()  # Import xlwings only when needed
         
         sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
         app = None
@@ -429,8 +446,7 @@ class ExcelMatrixReader:
         Returns:
             List of symbols in Excel order (filtered to non-empty)
         """
-        import xlwings as xw
-        from pathlib import Path
+        _ensure_xlwings()  # Import xlwings only when needed
         
         sheet_name = sheet_name or Config.EXCEL_SHEET_NAME
         app = None
