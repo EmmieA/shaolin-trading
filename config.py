@@ -2,11 +2,21 @@
 Configuration management for Shaolin Trading system.
 """
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
-load_dotenv()
+# Determine the directory where the executable/script is located
+if getattr(sys, 'frozen', False):
+    # Running as compiled executable
+    app_dir = Path(sys.executable).parent
+else:
+    # Running as script
+    app_dir = Path(__file__).parent
+
+# Load environment variables from .env file in the app directory
+env_path = app_dir / '.env'
+load_dotenv(dotenv_path=env_path)
 
 class Config:
     """Application configuration."""
