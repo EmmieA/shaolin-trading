@@ -4,9 +4,11 @@ Reusable UI components for consistent styling across tabs.
 This is the PyQt6 equivalent of React components - 
 reusable widgets with encapsulated styling and behavior.
 """
-from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout
+from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout, QTableWidgetItem
 from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtGui import QIcon
 import qtawesome as qta
+from pathlib import Path
 
 
 class TabTitle(QLabel):
@@ -441,4 +443,71 @@ class IconLabel(QWidget):
     def setStyleSheet(self, stylesheet: str):
         """Apply stylesheet to the text label."""
         self.text_label.setStyleSheet(stylesheet)
+
+
+class StyledCheckboxItem(QTableWidgetItem):
+    """
+    Custom checkbox table item with consistent styling across all Windows themes.
+    
+    Unlike native Qt checkboxes that inherit system theme (which may have
+    poor visibility), this provides explicit green/gray styling with checkmarks.
+    
+    Usage in QTableWidget:
+        checkbox = StyledCheckboxItem(icon_size=32)
+        table.setItem(row, col, checkbox)
+        
+        # Check the state
+        if checkbox.checkState() == Qt.CheckState.Checked:
+            # Do something
+    
+    Args:
+        icon_size: Size of the checkbox icon in pixels (default: 24)
+        parent: Parent widget (optional)
+    
+    Visual appearance:
+        Unchecked: Gray square outline (empty, no fill, no icon)
+        Checked: Green square with white checkmark (rounded corners)
+    """
+    
+    def __init__(self, icon_size: int = 24, parent=None):
+        super().__init__()
+        
+        # Make it enabled but NOT selectable (prevents red selection border)
+        self.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        
+        # Store checked state and icon size
+        self._is_checked = False
+        self.icon_size = icon_size
+        
+        # Center align
+        self.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        
+        # Use QtAwesome icons for consistent checkmarks
+        self._update_icon()
+    
+    def _update_icon(self):
+        """Update the icon based on check state."""
+        if self._is_checked:
+            # Checked: Green square with white checkmark (Material Design)
+            icon = qta.icon('mdi6.checkbox-marked', color='#28a745')
+        else:
+            # Unchecked: Empty gray square outline (Material Design)
+            icon = qta.icon('mdi6.checkbox-blank-outline', color='#6c757d')
+        
+        # Set icon directly (table's setIconSize handles the sizing)
+        self.setIcon(icon)
+    
+    def checkState(self):
+        """Get the check state (compatible with Qt API)."""
+        return Qt.CheckState.Checked if self._is_checked else Qt.CheckState.Unchecked
+    
+    def setCheckState(self, state):
+        """Set the check state (compatible with Qt API)."""
+        self._is_checked = (state == Qt.CheckState.Checked)
+        self._update_icon()
+    
+    def toggle(self):
+        """Toggle the checked state."""
+        self._is_checked = not self._is_checked
+        self._update_icon()
 

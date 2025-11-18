@@ -17,7 +17,7 @@ from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
-from src.gui_pyqt.components import TabTitle, ChipButton
+from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem
 from src.gui_pyqt.spacing import add_vertical_spacer
 
 
@@ -184,6 +184,12 @@ class OrdersTab(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         
+        # Set icon size for the table (needed for icons to display at correct size)
+        self.table.setIconSize(QSize(28, 28))
+        
+        # Connect click handler for checkbox toggling
+        self.table.cellClicked.connect(self._handle_cell_click)
+        
         # Hide row numbers (vertical header)
         self.table.verticalHeader().setVisible(False)
         
@@ -295,6 +301,14 @@ class OrdersTab(QWidget):
             self.status_label.setText(f"❌ Error: {str(e)}")
             QMessageBox.critical(self, "Error Loading Orders", f"Failed to load orders from Excel:\n\n{str(e)}")
             logger.error(f"Error loading orders: {e}")
+    
+    def _handle_cell_click(self, row, col):
+        """Handle cell clicks to toggle checkboxes in column 0."""
+        if col == 0:  # Checkbox column
+            checkbox_item = self.table.item(row, col)
+            if isinstance(checkbox_item, StyledCheckboxItem):
+                # Toggle the checkbox
+                checkbox_item.toggle()
     
     def refresh_from_excel(self):
         """Refresh order quantities from Excel, preserving checkbox states."""
@@ -460,10 +474,8 @@ class OrdersTab(QWidget):
         
         # Populate rows (preserve Excel order - no sorting)
         for row, (symbol, data) in enumerate(self.symbol_data.items()):
-            # Include checkbox (traditional centered checkbox) - not editable
-            checkbox_item = QTableWidgetItem()
-            checkbox_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
-            checkbox_item.setCheckState(Qt.CheckState.Unchecked)
+            # Include checkbox (styled component for consistent appearance)
+            checkbox_item = StyledCheckboxItem(icon_size=28)
             self.table.setItem(row, 0, checkbox_item)
             
             # Symbol (bold, read-only)
