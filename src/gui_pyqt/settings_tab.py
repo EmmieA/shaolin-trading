@@ -11,22 +11,25 @@ from loguru import logger
 import qtawesome as qta
 
 from config import Config
-from src.gui_pyqt.oauth_dialog import OAuthDialog
+from src.gui_pyqt.schwab_oauth_dialog import SchwabOAuthDialog
+from src.gui_pyqt.etrade_oauth_dialog import ETradeOAuthDialog
 from src.gui_pyqt.components import IconLabel
 
 
 class SettingsTab(QWidget):
     """Tab for application settings."""
     
-    def __init__(self, schwab_client=None):
+    def __init__(self, schwab_client=None, etrade_client=None):
         """
         Initialize settings tab.
         
         Args:
             schwab_client: Shared SchwabClient instance (optional)
+            etrade_client: Shared ETradeClient instance (optional)
         """
         super().__init__()
         self.schwab_client = schwab_client
+        self.etrade_client = etrade_client
         self.init_ui()
     
     def init_ui(self):
@@ -156,15 +159,64 @@ class SettingsTab(QWidget):
         # Load initial token info
         self.refresh_token_info()
         
+        # eTrade authentication group
+        etrade_auth_group = QGroupBox("eTrade Authentication")
+        etrade_auth_layout = QVBoxLayout()
+        
+        # Token expiry display
+        etrade_expiry_layout = QHBoxLayout()
+        etrade_expiry_layout.addWidget(QLabel("Token Expiry:"))
+        self.etrade_token_expiry_label = IconLabel(
+            text="Loading...",
+            icon="mdi6.progress-clock",
+            icon_color="#888888",
+            icon_size=24
+        )
+        self.etrade_token_expiry_label.setStyleSheet("font-weight: bold;")
+        etrade_expiry_layout.addWidget(self.etrade_token_expiry_label)
+        etrade_expiry_layout.addStretch()
+        etrade_auth_layout.addLayout(etrade_expiry_layout)
+        
+        # Authenticate button
+        etrade_auth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Authenticate with eTrade")
+        etrade_auth_btn.setIconSize(QSize(24, 24))
+        etrade_auth_btn.clicked.connect(self.authenticate_etrade)
+        etrade_auth_btn.setToolTip("Authenticate with eTrade using OAuth 1.0a")
+        etrade_auth_layout.addWidget(etrade_auth_btn)
+        
+        # Refresh token button
+        etrade_refresh_token_btn = QPushButton(qta.icon('mdi6.refresh', color='white'), " Refresh Token Info")
+        etrade_refresh_token_btn.setIconSize(QSize(24, 24))
+        etrade_refresh_token_btn.clicked.connect(self.refresh_etrade_token_info)
+        etrade_auth_layout.addWidget(etrade_refresh_token_btn)
+        
+        # Renew token button (for 2+ hour inactivity)
+        etrade_renew_btn = QPushButton(qta.icon('mdi6.timer-refresh', color='white'), " Renew Access Token")
+        etrade_renew_btn.setIconSize(QSize(24, 24))
+        etrade_renew_btn.clicked.connect(self.renew_etrade_token)
+        etrade_renew_btn.setToolTip("Renew token if inactive for 2+ hours")
+        etrade_auth_layout.addWidget(etrade_renew_btn)
+        
+        etrade_auth_group.setLayout(etrade_auth_layout)
+        layout.addWidget(etrade_auth_group)
+        
+        # Load initial eTrade token info
+        self.refresh_etrade_token_info()
+        
         # Account mappings group
         mappings_group = QGroupBox("Account Mappings")
         mappings_layout = QVBoxLayout()
         
         mappings_info = QLabel(
-            "Account mappings are configured in your .env file:\n"
-            "ACCOUNT_HASH_IRA=...\n"
-            "ACCOUNT_HASH_JOINT=...\n\n"
-            "These map your Excel account names to Schwab account hashes."
+            "Account mappings are configured in your .env file:\n\n"
+            "CRITICAL: The suffix must MATCH your Excel column header!\n\n"
+            "Schwab accounts:\n"
+            "  ACCOUNT_HASH_[ExcelName]=...\n"
+            "  Example: ACCOUNT_HASH_MIRA=...\n\n"
+            "eTrade accounts:\n"
+            "  ETRADE_ACCOUNT_HASH_[ExcelName]=...\n"
+            "  Example: ETRADE_ACCOUNT_HASH_MIRA=...\n\n"
+            "If Excel has 'MIRA' in row 1, use ACCOUNT_HASH_MIRA"
         )
         mappings_info.setWordWrap(True)
         mappings_layout.addWidget(mappings_info)
@@ -209,24 +261,35 @@ class SettingsTab(QWidget):
         """Test account mappings."""
         try:
             from src.schwab_client import get_account_hash_mapping
+            from src.etrade_client import get_etrade_account_hash_mapping
             
-            mappings = get_account_hash_mapping()
+            schwab_mappings = get_account_hash_mapping()
+            etrade_mappings = get_etrade_account_hash_mapping()
             
-            if not mappings:
+            if not schwab_mappings and not etrade_mappings:
                 QMessageBox.warning(
                     self,
                     "No Mappings",
                     "No account mappings found in .env file.\n\n"
                     "Add lines like:\n"
                     "ACCOUNT_HASH_IRA=abc123...\n"
-                    "ACCOUNT_HASH_JOINT=def456..."
+                    "ETRADE_ACCOUNT_HASH_IRA=def456..."
                 )
                 return
             
             # Show mappings
             text = "Account Mappings Found:\n\n"
-            for account, hash_val in mappings.items():
-                text += f"{account}: {hash_val[:20]}...\n"
+            
+            if schwab_mappings:
+                text += "Schwab Accounts:\n"
+                for account, hash_val in schwab_mappings.items():
+                    text += f"  {account}: {hash_val[:20]}...\n"
+                text += "\n"
+            
+            if etrade_mappings:
+                text += "eTrade Accounts:\n"
+                for account, hash_val in etrade_mappings.items():
+                    text += f"  {account}: {hash_val[:20]}...\n"
             
             QMessageBox.information(self, "Account Mappings", text)
             
@@ -241,11 +304,8 @@ class SettingsTab(QWidget):
             self.token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
             return
         
-        if Config.PAPER_TRADING:
-            self.token_expiry_label.setText("N/A (Paper Trading Mode)")
-            self.token_expiry_label.setIcon("mdi6.flask-outline", "#888888")
-            self.token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
-            return
+        # Show token info even in paper trading mode (authentication is real)
+        # Paper trading only affects order submission, not authentication
         
         try:
             expiry_str = self.schwab_client.get_token_expiry()
@@ -302,13 +362,10 @@ class SettingsTab(QWidget):
             )
             return
         
+        # Allow re-authentication even in paper trading mode (for testing)
+        # Paper trading only affects order submission, not authentication
         if Config.PAPER_TRADING:
-            QMessageBox.information(
-                self,
-                "Paper Trading Mode",
-                "Re-authentication is not needed in paper trading mode."
-            )
-            return
+            logger.info("Paper trading mode - allowing re-authentication for testing purposes")
         
         # Confirm action
         reply = QMessageBox.question(
@@ -330,7 +387,7 @@ class SettingsTab(QWidget):
             oauth_url = self.schwab_client.get_oauth_url()
             
             # Show OAuth dialog
-            dialog = OAuthDialog(oauth_url, self)
+            dialog = SchwabOAuthDialog(oauth_url, self)
             result = dialog.exec()
             
             if result == QDialog.DialogCode.Accepted:
@@ -367,6 +424,176 @@ class SettingsTab(QWidget):
                 "Re-authentication Failed",
                 f"Failed to re-authenticate with Schwab:\n\n{str(e)}\n\n"
                 f"Check the logs for more details."
+            )
+    
+    def refresh_etrade_token_info(self):
+        """Refresh the eTrade token expiry information display."""
+        if not self.etrade_client:
+            self.etrade_token_expiry_label.setText("No eTrade client available")
+            self.etrade_token_expiry_label.setIcon("mdi6.alert-circle", "#888888")
+            self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
+            return
+        
+        # Show token info even in paper trading mode (authentication is real)
+        # Paper trading only affects order submission, not authentication
+        
+        try:
+            expiry_str = self.etrade_client.get_token_expiry()
+            
+            if not expiry_str:
+                self.etrade_token_expiry_label.setText("Not authenticated")
+                self.etrade_token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
+                self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+                return
+            
+            # Parse and format the expiry date
+            from datetime import datetime
+            expiry = datetime.fromisoformat(expiry_str)
+            now = datetime.now(expiry.tzinfo)  # Use same timezone
+            hours_until_expiry = (expiry - now).total_seconds() / 3600
+            
+            formatted_expiry = expiry.strftime("%Y-%m-%d %I:%M %p %Z")
+            
+            # Color code based on how soon it expires
+            if hours_until_expiry < 0:
+                icon = "mdi6.alert-circle"
+                color = "#ef4444"  # Red
+                status = f"EXPIRED"
+            elif hours_until_expiry < 2:
+                icon = "mdi6.alert"
+                color = "#f59e0b"  # Orange
+                status = f"Expires in {hours_until_expiry:.1f} hours"
+            elif hours_until_expiry < 6:
+                icon = "mdi6.alert"
+                color = "#f59e0b"  # Orange
+                status = f"Expires in {hours_until_expiry:.1f} hours"
+            else:
+                icon = "mdi6.check-circle"
+                color = "#22c55e"  # Green
+                status = f"Expires in {hours_until_expiry:.1f} hours"
+            
+            self.etrade_token_expiry_label.setText(f"{formatted_expiry} ({status})")
+            self.etrade_token_expiry_label.setIcon(icon, color)
+            self.etrade_token_expiry_label.setStyleSheet(f"font-weight: bold; color: {color};")
+            
+        except Exception as e:
+            logger.error(f"Failed to refresh eTrade token info: {e}")
+            self.etrade_token_expiry_label.setText("Error reading token")
+            self.etrade_token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
+            self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+    
+    def authenticate_etrade(self):
+        """Authenticate with eTrade using GUI OAuth 1.0a flow."""
+        if not self.etrade_client:
+            QMessageBox.warning(
+                self,
+                "No Client",
+                "No eTrade client is available for authentication."
+            )
+            return
+        
+        # Allow authentication even in paper trading mode (for testing)
+        # Paper trading only affects order submission, not authentication
+        if Config.PAPER_TRADING:
+            logger.info("Paper trading mode - allowing authentication for testing purposes")
+        
+        try:
+            self.status_label.setText("Generating OAuth URL...")
+            logger.info("User initiated eTrade authentication from Settings")
+            
+            # Get OAuth URL and request token
+            oauth_url, request_token, request_token_secret = self.etrade_client.get_oauth_url()
+            
+            # Show OAuth dialog
+            dialog = ETradeOAuthDialog(oauth_url, self)
+            result = dialog.exec()
+            
+            if result == QDialog.DialogCode.Accepted:
+                verification_code = dialog.get_verification_code()
+                
+                if verification_code:
+                    self.status_label.setText("Exchanging verification code for token...")
+                    
+                    # Complete OAuth flow
+                    self.etrade_client.complete_oauth_flow(
+                        request_token, 
+                        request_token_secret, 
+                        verification_code
+                    )
+                    
+                    # Refresh token display
+                    self.refresh_etrade_token_info()
+                    
+                    self.status_label.setText("✓ eTrade authentication successful!")
+                    self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+                    QMessageBox.information(
+                        self,
+                        "Success",
+                        "eTrade authentication successful!\n\nYour token is valid until midnight ET."
+                    )
+                else:
+                    self.status_label.setText("✗ No verification code provided")
+                    self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
+            else:
+                self.status_label.setText("eTrade authentication cancelled")
+            
+        except Exception as e:
+            logger.error(f"eTrade authentication failed: {e}")
+            self.status_label.setText("✗ eTrade authentication failed")
+            self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
+            QMessageBox.critical(
+                self,
+                "Authentication Failed",
+                f"Failed to authenticate with eTrade:\n\n{str(e)}\n\n"
+                f"Check the logs for more details."
+            )
+    
+    def renew_etrade_token(self):
+        """Renew eTrade access token if inactive for 2+ hours."""
+        if not self.etrade_client:
+            QMessageBox.warning(
+                self,
+                "No Client",
+                "No eTrade client is available."
+            )
+            return
+        
+        # Allow token renewal even in paper trading mode
+        if Config.PAPER_TRADING:
+            logger.info("Paper trading mode - allowing token renewal for testing purposes")
+        
+        try:
+            self.status_label.setText("Renewing eTrade access token...")
+            logger.info("User initiated eTrade token renewal from Settings")
+            
+            success = self.etrade_client.renew_access_token()
+            
+            if success:
+                self.status_label.setText("✓ eTrade token renewed successfully!")
+                self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+                QMessageBox.information(
+                    self,
+                    "Success",
+                    "eTrade access token renewed successfully!"
+                )
+            else:
+                self.status_label.setText("✗ eTrade token renewal failed")
+                self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
+                QMessageBox.warning(
+                    self,
+                    "Renewal Failed",
+                    "Failed to renew eTrade access token.\n\n"
+                    "You may need to re-authenticate."
+                )
+            
+        except Exception as e:
+            logger.error(f"eTrade token renewal failed: {e}")
+            self.status_label.setText("✗ eTrade token renewal failed")
+            self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
+            QMessageBox.critical(
+                self,
+                "Renewal Failed",
+                f"Failed to renew eTrade token:\n\n{str(e)}"
             )
     
     def show_info(self):

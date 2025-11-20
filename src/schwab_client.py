@@ -89,12 +89,15 @@ class SchwabClient:
         If the token is expired or invalid, it returns False and the user
         must re-authenticate via the Settings tab.
         
+        Note: Authentication works even in paper trading mode (to test the auth flow).
+        Paper trading only affects order submission, not authentication.
+        
         Returns:
             True if authenticated, False if no token exists or token is expired
         """
         if self.paper_trading:
-            logger.warning("PAPER TRADING MODE - Orders will not be executed")
-            return True
+            logger.info("PAPER TRADING MODE - Orders will be simulated, but authentication is real")
+            # Continue with authentication - don't return early
         
         try:
             # Try to load existing token
@@ -140,9 +143,10 @@ class SchwabClient:
         
         Returns:
             ISO format date string or None if not available
+        
+        Note: Returns token info even in paper trading mode
         """
-        if self.paper_trading:
-            return None
+        # Return token info even in paper trading mode (authentication is real)
         
         try:
             if not self.token_path.exists():
@@ -206,10 +210,12 @@ class SchwabClient:
         
         Returns:
             True if successful, False otherwise
+        
+        Note: Works in paper trading mode (authentication is real, only orders are simulated)
         """
         if self.paper_trading:
-            logger.warning("Paper trading mode - no authentication needed")
-            return True
+            logger.info("Paper trading mode - authentication is real, orders will be simulated")
+            # Continue with authentication - don't return early
         
         try:
             import urllib.parse
@@ -309,10 +315,12 @@ class SchwabClient:
         
         NOTE: This method is for command-line use only. GUI apps should use
         get_oauth_url() and complete_oauth_flow() instead.
+        
+        Note: Works in paper trading mode (authentication is real, only orders are simulated)
         """
         if self.paper_trading:
-            logger.warning("Paper trading mode - no authentication needed")
-            return True
+            logger.info("Paper trading mode - authentication is real, orders will be simulated")
+            # Continue with authentication - don't return early
         
         try:
             # Delete existing token

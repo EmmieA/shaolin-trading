@@ -14,7 +14,7 @@ import webbrowser
 from config import Config
 
 
-class OAuthDialog(QDialog):
+class SchwabOAuthDialog(QDialog):
     """Dialog for handling Schwab OAuth authentication flow."""
     
     def __init__(self, oauth_url: str, parent=None):
