@@ -215,10 +215,13 @@ class ETradeClient:
             logger.debug(f"Request token: {request_token[:20]}...")
             
             # Build authorization URL
-            authorize_url = f"{self.base_url}/oauth/authorize"
+            # Note: The authorization URL is ALWAYS us.etrade.com regardless of sandbox/production
+            # This is where the user logs in - the sandbox vs production only affects API calls
+            authorize_url = "https://us.etrade.com/e/t/etws/authorize"
             authorization_url = f"{authorize_url}?key={Config.ETRADE_CONSUMER_KEY}&token={request_token}"
             
             logger.info("Authorization URL generated")
+            logger.debug(f"Authorization URL: {authorization_url}")
             
             return authorization_url, request_token, request_token_secret
             
