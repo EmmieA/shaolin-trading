@@ -3,7 +3,8 @@ Settings tab - configuration and preferences.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea, QDialog
+    QPushButton, QGroupBox, QFormLayout, QFileDialog, QMessageBox, QScrollArea, QDialog,
+    QApplication
 )
 from PyQt6.QtCore import Qt, QSize
 from pathlib import Path
@@ -140,18 +141,12 @@ class SettingsTab(QWidget):
         expiry_layout.addStretch()
         auth_layout.addLayout(expiry_layout)
         
-        # Re-authenticate button
-        reauth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Re-authenticate with Schwab")
-        reauth_btn.setIconSize(QSize(24, 24))  # Adjust icon size if needed
-        reauth_btn.clicked.connect(self.reauthenticate)
-        reauth_btn.setToolTip("Force re-authentication if your token has expired or you're having API issues")
-        auth_layout.addWidget(reauth_btn)
-        
-        # Refresh token button
-        refresh_token_btn = QPushButton(qta.icon('mdi6.refresh', color='white'), " Refresh Token Info")
-        refresh_token_btn.setIconSize(QSize(24, 24))  # Adjust icon size if needed
-        refresh_token_btn.clicked.connect(self.refresh_token_info)
-        auth_layout.addWidget(refresh_token_btn)
+        # Re-authenticate button (text will be updated based on token status)
+        self.schwab_auth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Authenticate with Schwab")
+        self.schwab_auth_btn.setIconSize(QSize(24, 24))  # Adjust icon size if needed
+        self.schwab_auth_btn.clicked.connect(self.reauthenticate)
+        self.schwab_auth_btn.setToolTip("Authenticate with Schwab using OAuth 2.0")
+        auth_layout.addWidget(self.schwab_auth_btn)
         
         auth_group.setLayout(auth_layout)
         layout.addWidget(auth_group)
@@ -177,18 +172,12 @@ class SettingsTab(QWidget):
         etrade_expiry_layout.addStretch()
         etrade_auth_layout.addLayout(etrade_expiry_layout)
         
-        # Authenticate button
-        etrade_auth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Authenticate with eTrade")
-        etrade_auth_btn.setIconSize(QSize(24, 24))
-        etrade_auth_btn.clicked.connect(self.authenticate_etrade)
-        etrade_auth_btn.setToolTip("Authenticate with eTrade using OAuth 1.0a")
-        etrade_auth_layout.addWidget(etrade_auth_btn)
-        
-        # Refresh token button
-        etrade_refresh_token_btn = QPushButton(qta.icon('mdi6.refresh', color='white'), " Refresh Token Info")
-        etrade_refresh_token_btn.setIconSize(QSize(24, 24))
-        etrade_refresh_token_btn.clicked.connect(self.refresh_etrade_token_info)
-        etrade_auth_layout.addWidget(etrade_refresh_token_btn)
+        # Authenticate button (text will be updated based on token status)
+        self.etrade_auth_btn = QPushButton(qta.icon('mdi6.account-lock', color='white'), " Authenticate with eTrade")
+        self.etrade_auth_btn.setIconSize(QSize(24, 24))
+        self.etrade_auth_btn.clicked.connect(self.authenticate_etrade)
+        self.etrade_auth_btn.setToolTip("Authenticate with eTrade using OAuth 1.0a")
+        etrade_auth_layout.addWidget(self.etrade_auth_btn)
         
         # Renew token button (for 2+ hour inactivity)
         etrade_renew_btn = QPushButton(qta.icon('mdi6.timer-refresh', color='white'), " Renew Access Token")
@@ -298,10 +287,14 @@ class SettingsTab(QWidget):
     
     def refresh_token_info(self):
         """Refresh the token expiry information display."""
+        logger.info("Refreshing Schwab token expiry display...")
+        
         if not self.schwab_client:
+            logger.warning("No Schwab client available for token refresh")
             self.token_expiry_label.setText("No Schwab client available")
             self.token_expiry_label.setIcon("mdi6.alert-circle", "#888888")
             self.token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
+            self.schwab_auth_btn.setText(" Authenticate with Schwab")
             return
         
         # Show token info even in paper trading mode (authentication is real)
@@ -309,11 +302,18 @@ class SettingsTab(QWidget):
         
         try:
             expiry_str = self.schwab_client.get_token_expiry()
+            logger.debug(f"Schwab token expiry string: {expiry_str}")
             
             if not expiry_str:
+                logger.warning("No Schwab token expiry - user not authenticated")
                 self.token_expiry_label.setText("Not authenticated")
                 self.token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
                 self.token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+                self.schwab_auth_btn.setText(" Authenticate with Schwab")
+                self.schwab_auth_btn.setToolTip("Authenticate with Schwab using OAuth 2.0")
+                if hasattr(self, 'status_label'):
+                    self.status_label.setText("ℹ️ No Schwab token found")
+                    self.status_label.setStyleSheet("color: #888888;")
                 return
             
             # Parse and format the expiry date
@@ -342,15 +342,43 @@ class SettingsTab(QWidget):
                 color = "#22c55e"  # Green
                 status = f"Expires in {days_until_expiry} days"
             
-            self.token_expiry_label.setText(f"{formatted_expiry} ({status})")
+            display_text = f"{formatted_expiry} ({status})"
+            logger.info(f"Schwab token expiry display updated: {display_text}")
+            
+            self.token_expiry_label.setText(display_text)
             self.token_expiry_label.setIcon(icon, color)
             self.token_expiry_label.setStyleSheet(f"font-weight: bold; color: {color};")
             
+            # Update button text - token exists
+            self.schwab_auth_btn.setText(" Re-authenticate with Schwab")
+            self.schwab_auth_btn.setToolTip("Force re-authentication if your token has expired or you're having API issues")
+            
+            # Force UI update
+            self.token_expiry_label.update()
+            self.token_expiry_label.repaint()
+            
+            # Show success message
+            if hasattr(self, 'status_label'):
+                from datetime import datetime
+                now_time = datetime.now().strftime("%I:%M:%S %p")
+                self.status_label.setText(f"✓ Schwab token info refreshed at {now_time}")
+                self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+            
+            logger.info("Schwab token expiry display refresh completed successfully")
+            
         except Exception as e:
-            logger.error(f"Failed to refresh token info: {e}")
+            logger.error(f"Failed to refresh Schwab token info: {e}")
+            logger.exception("Full traceback:")
             self.token_expiry_label.setText("Error reading token")
             self.token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
             self.token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+            self.schwab_auth_btn.setText(" Authenticate with Schwab")
+            self.schwab_auth_btn.setToolTip("Authenticate with Schwab using OAuth 2.0")
+            self.token_expiry_label.update()
+            self.token_expiry_label.repaint()
+            if hasattr(self, 'status_label'):
+                self.status_label.setText("✗ Failed to refresh Schwab token info")
+                self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
     
     def reauthenticate(self):
         """Force re-authentication with Schwab using GUI OAuth flow."""
@@ -400,14 +428,31 @@ class SettingsTab(QWidget):
                     self.schwab_client.complete_oauth_flow(callback_url)
                     
                     # Refresh token display
+                    logger.info("Refreshing Schwab token expiry display...")
                     self.refresh_token_info()
+                    
+                    # Force UI update before showing success dialog
+                    QApplication.processEvents()
                     
                     self.status_label.setText("✓ Re-authentication successful!")
                     self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+                    
+                    # Get the updated expiry info for the success message
+                    expiry_info = ""
+                    try:
+                        expiry_str = self.schwab_client.get_token_expiry()
+                        if expiry_str:
+                            from datetime import datetime
+                            expiry = datetime.fromisoformat(expiry_str)
+                            expiry_info = f"\n\nToken expires: {expiry.strftime('%Y-%m-%d %I:%M %p')}"
+                    except:
+                        pass
+                    
                     QMessageBox.information(
                         self,
                         "Success",
-                        "Re-authentication successful!\n\nYour new token is valid for 7 days."
+                        f"Re-authentication successful!\n\n"
+                        f"Your new token is valid for 7 days.{expiry_info}"
                     )
                 else:
                     self.status_label.setText("✗ No callback URL provided")
@@ -428,10 +473,14 @@ class SettingsTab(QWidget):
     
     def refresh_etrade_token_info(self):
         """Refresh the eTrade token expiry information display."""
+        logger.debug("refresh_etrade_token_info() called")
+        
         if not self.etrade_client:
+            logger.warning("No eTrade client available for token refresh")
             self.etrade_token_expiry_label.setText("No eTrade client available")
             self.etrade_token_expiry_label.setIcon("mdi6.alert-circle", "#888888")
             self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #888888;")
+            self.etrade_auth_btn.setText(" Authenticate with eTrade")
             return
         
         # Show token info even in paper trading mode (authentication is real)
@@ -439,11 +488,18 @@ class SettingsTab(QWidget):
         
         try:
             expiry_str = self.etrade_client.get_token_expiry()
+            logger.debug(f"Token expiry string from client: {expiry_str}")
             
             if not expiry_str:
+                logger.warning("No token expiry string - user not authenticated")
                 self.etrade_token_expiry_label.setText("Not authenticated")
                 self.etrade_token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
                 self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+                self.etrade_auth_btn.setText(" Authenticate with eTrade")
+                self.etrade_auth_btn.setToolTip("Authenticate with eTrade using OAuth 1.0a")
+                if hasattr(self, 'status_label'):
+                    self.status_label.setText("ℹ️ No eTrade token found")
+                    self.status_label.setStyleSheet("color: #888888;")
                 return
             
             # Parse and format the expiry date
@@ -472,15 +528,43 @@ class SettingsTab(QWidget):
                 color = "#22c55e"  # Green
                 status = f"Expires in {hours_until_expiry:.1f} hours"
             
-            self.etrade_token_expiry_label.setText(f"{formatted_expiry} ({status})")
+            display_text = f"{formatted_expiry} ({status})"
+            logger.info(f"Updating eTrade token expiry display to: {display_text}")
+            
+            self.etrade_token_expiry_label.setText(display_text)
             self.etrade_token_expiry_label.setIcon(icon, color)
             self.etrade_token_expiry_label.setStyleSheet(f"font-weight: bold; color: {color};")
             
+            # Update button text - token exists
+            self.etrade_auth_btn.setText(" Re-authenticate with eTrade")
+            self.etrade_auth_btn.setToolTip("Force re-authentication if your token has expired or you're having API issues")
+            
+            # Force the widget to update
+            self.etrade_token_expiry_label.update()
+            self.etrade_token_expiry_label.repaint()
+            
+            # Show success message
+            if hasattr(self, 'status_label'):
+                from datetime import datetime
+                now_time = datetime.now().strftime("%I:%M:%S %p")
+                self.status_label.setText(f"✓ eTrade token info refreshed at {now_time}")
+                self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+            
+            logger.info("eTrade token expiry display refresh completed successfully")
+            
         except Exception as e:
             logger.error(f"Failed to refresh eTrade token info: {e}")
+            logger.exception("Full traceback:")
             self.etrade_token_expiry_label.setText("Error reading token")
             self.etrade_token_expiry_label.setIcon("mdi6.close-circle", "#ef4444")
             self.etrade_token_expiry_label.setStyleSheet("font-weight: bold; color: #ef4444;")
+            self.etrade_auth_btn.setText(" Authenticate with eTrade")
+            self.etrade_auth_btn.setToolTip("Authenticate with eTrade using OAuth 1.0a")
+            self.etrade_token_expiry_label.update()
+            self.etrade_token_expiry_label.repaint()
+            if hasattr(self, 'status_label'):
+                self.status_label.setText("✗ Failed to refresh eTrade token info")
+                self.status_label.setStyleSheet("color: #ef4444; font-weight: bold;")
     
     def authenticate_etrade(self):
         """Authenticate with eTrade using GUI OAuth 1.0a flow."""
@@ -522,14 +606,31 @@ class SettingsTab(QWidget):
                     )
                     
                     # Refresh token display
+                    logger.info("Refreshing eTrade token expiry display...")
                     self.refresh_etrade_token_info()
+                    
+                    # Force UI update before showing success dialog
+                    QApplication.processEvents()
                     
                     self.status_label.setText("✓ eTrade authentication successful!")
                     self.status_label.setStyleSheet("color: #22c55e; font-weight: bold;")
+                    
+                    # Get the updated expiry info for the success message
+                    expiry_info = ""
+                    try:
+                        expiry_str = self.etrade_client.get_token_expiry()
+                        if expiry_str:
+                            from datetime import datetime
+                            expiry = datetime.fromisoformat(expiry_str)
+                            expiry_info = f"\n\nToken expires: {expiry.strftime('%Y-%m-%d %I:%M %p %Z')}"
+                    except:
+                        pass
+                    
                     QMessageBox.information(
                         self,
                         "Success",
-                        "eTrade authentication successful!\n\nYour token is valid until midnight ET."
+                        f"eTrade authentication successful!\n\n"
+                        f"Your token is valid until midnight ET.{expiry_info}"
                     )
                 else:
                     self.status_label.setText("✗ No verification code provided")

@@ -317,9 +317,11 @@ class ETradeClient:
         
         Returns:
             ISO format date string or None if not available
+        
+        Note: Returns expiry info even in paper trading mode, since authentication is real.
         """
-        if self.paper_trading:
-            return None
+        # Don't return early for paper_trading - authentication is real even in paper mode
+        # Paper trading only affects order submission, not authentication
         
         try:
             if not self.token_path.exists():
@@ -359,13 +361,11 @@ class ETradeClient:
         Renew the access token if it has been inactive for 2+ hours.
         
         Note: This doesn't return a new token, just reactivates the existing one.
+        Works even in paper trading mode (authentication is real, only orders are simulated).
         
         Returns:
             True if successful, False otherwise
         """
-        if self.paper_trading:
-            return True
-        
         try:
             if not self.oauth_session:
                 logger.error("No OAuth session available for token renewal")
@@ -391,12 +391,11 @@ class ETradeClient:
         """
         Revoke the current access token.
         
+        Works even in paper trading mode (authentication is real, only orders are simulated).
+        
         Returns:
             True if successful, False otherwise
         """
-        if self.paper_trading:
-            return True
-        
         try:
             if not self.oauth_session:
                 logger.warning("No OAuth session to revoke")
