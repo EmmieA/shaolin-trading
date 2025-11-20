@@ -85,8 +85,8 @@ class MainWindow(QMainWindow):
         self.tabs.setIconSize(QSize(24, 24))  # Set icon size (width, height) in pixels
         layout.addWidget(self.tabs)
         
-        # Create tabs (pass shared Schwab client and self reference for 401 handling)
-        self.orders_tab = OrdersTab(self.db, self.schwab_client, self)
+        # Create tabs (pass shared Schwab and eTrade clients, and self reference for 401 handling)
+        self.orders_tab = OrdersTab(self.db, self.schwab_client, self.etrade_client, self)
         self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client, self)
         self.history_tab = HistoryTab(self.db)
         self.settings_tab = SettingsTab(self.schwab_client, self.etrade_client)

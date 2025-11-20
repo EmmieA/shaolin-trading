@@ -1,5 +1,5 @@
 """
-Orders submission tab - load from Excel and submit to Schwab.
+Orders submission tab - load from Excel and submit to Schwab/eTrade.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
@@ -15,10 +15,12 @@ from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
+from src.etrade_client import ETradeClient
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
 from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem
 from src.gui_pyqt.spacing import add_vertical_spacer
+from src.broker_utils import get_broker_icon, get_broker_display_name
 
 
 class OrdersTab(QWidget):
@@ -27,18 +29,20 @@ class OrdersTab(QWidget):
     # Signal emitted when orders are submitted
     orders_submitted = pyqtSignal(list)
     
-    def __init__(self, db: OrderDatabase, schwab_client=None, main_window=None):
+    def __init__(self, db: OrderDatabase, schwab_client=None, etrade_client=None, main_window=None):
         """
         Initialize orders tab.
         
         Args:
             db: OrderDatabase instance
             schwab_client: Shared SchwabClient instance (optional)
+            etrade_client: Shared ETradeClient instance (optional)
             main_window: Reference to MainWindow for 401 handling (optional)
         """
         super().__init__()
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
+        self.etrade_client = etrade_client  # Use shared eTrade client if provided
         self.main_window = main_window  # For 401 error handling
         self.all_orders = []  # All orders from Excel
         self.symbol_data = {}  # Organized by symbol

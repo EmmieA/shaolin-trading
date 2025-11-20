@@ -12,6 +12,7 @@ from loguru import logger
 
 from config import Config
 from src.utils.validator import OrderValidator
+from src.broker_utils import get_account_broker
 
 # Lazy import xlwings to avoid COM initialization errors on startup
 # xlwings will only be imported when actually needed
@@ -255,6 +256,7 @@ class ExcelMatrixReader:
         actions = []
         order_types = []
         prices = []
+        brokers = []  # Track broker for each order
         
         # Iterate through matrix
         for row_idx, symbol in enumerate(symbols):
@@ -302,6 +304,15 @@ class ExcelMatrixReader:
                 except (ValueError, TypeError):
                     continue
                 
+                # Detect broker for this account
+                broker = get_account_broker(account)
+                if broker is None:
+                    logger.warning(
+                        f"Account '{account}' not found in Schwab or eTrade mappings. "
+                        f"Order for {symbol} may fail. Add ACCOUNT_HASH_{account.upper()} or "
+                        f"ETRADE_ACCOUNT_HASH_{account.upper()} to .env"
+                    )
+                
                 # Add this order
                 accounts.append(account)
                 order_symbols.append(symbol)
@@ -309,6 +320,7 @@ class ExcelMatrixReader:
                 actions.append(action)
                 order_types.append(order_type)
                 prices.append(current_price)  # Add price (may be None)
+                brokers.append(broker)  # Add broker (may be None if not found)
         
         # For LIMIT orders, use current price as limit price
         # For STOP orders, use current price as stop price
@@ -341,7 +353,8 @@ class ExcelMatrixReader:
             'limit_prices': limit_prices,
             'stop_prices': stop_prices,
             'durations': durations,
-            'current_prices': prices
+            'current_prices': prices,
+            'brokers': brokers  # Include broker information
         }
     
     def _is_error_value(self, value: Any) -> bool:
