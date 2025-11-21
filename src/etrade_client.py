@@ -138,7 +138,8 @@ class ETradeClient:
                     Config.ETRADE_CONSUMER_KEY,
                     client_secret=Config.ETRADE_CONSUMER_SECRET,
                     resource_owner_key=self.access_token,
-                    resource_owner_secret=self.access_token_secret
+                    resource_owner_secret=self.access_token_secret,
+                    signature_method='HMAC-SHA1'
                 )
                 
                 # Test the token by making a simple API call
@@ -200,7 +201,8 @@ class ETradeClient:
             oauth = OAuth1Session(
                 Config.ETRADE_CONSUMER_KEY,
                 client_secret=Config.ETRADE_CONSUMER_SECRET,
-                callback_uri='oob'  # Out-of-band (manual verification code entry)
+                callback_uri='oob',  # Out-of-band (manual verification code entry)
+                signature_method='HMAC-SHA1'
             )
             
             # Get request token
@@ -266,7 +268,8 @@ class ETradeClient:
                 client_secret=Config.ETRADE_CONSUMER_SECRET,
                 resource_owner_key=request_token,
                 resource_owner_secret=request_token_secret,
-                verifier=verification_code
+                verifier=verification_code,
+                signature_method='HMAC-SHA1'
             )
             
             # Exchange for access token
@@ -304,7 +307,8 @@ class ETradeClient:
                 Config.ETRADE_CONSUMER_KEY,
                 client_secret=Config.ETRADE_CONSUMER_SECRET,
                 resource_owner_key=self.access_token,
-                resource_owner_secret=self.access_token_secret
+                resource_owner_secret=self.access_token_secret,
+                signature_method='HMAC-SHA1'
             )
             
             logger.info("eTrade authentication successful")
