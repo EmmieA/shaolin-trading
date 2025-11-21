@@ -36,10 +36,11 @@ class OrderBuilder:
         stop_prices = excel_data.get('stop_prices') or [None] * len(accounts)
         durations = excel_data.get('durations') or ['DAY'] * len(accounts)
         current_prices = excel_data.get('current_prices') or [None] * len(accounts)
+        brokers = excel_data.get('brokers') or [None] * len(accounts)  # Get broker info
         
-        for account, symbol, quantity, action, order_type, limit_price, stop_price, duration, current_price in zip(
+        for account, symbol, quantity, action, order_type, limit_price, stop_price, duration, current_price, broker in zip(
             accounts, symbols, quantities, actions, order_types, 
-            limit_prices, stop_prices, durations, current_prices
+            limit_prices, stop_prices, durations, current_prices, brokers
         ):
             order_dict = {
                 'account': str(account),
@@ -49,6 +50,10 @@ class OrderBuilder:
                 'order_type': str(order_type).upper() if order_type else 'MARKET',
                 'duration': str(duration).upper() if duration else 'DAY'
             }
+            
+            # Add broker field if present
+            if broker is not None:
+                order_dict['broker'] = broker
             
             # Add optional price fields if present
             if limit_price is not None and limit_price != '':

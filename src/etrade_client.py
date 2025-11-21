@@ -131,6 +131,9 @@ class ETradeClient:
                     return False
                 
                 # Create OAuth session with saved tokens
+                logger.debug(f"Creating OAuth session with consumer key: {Config.ETRADE_CONSUMER_KEY[:20]}...")
+                logger.debug(f"Using resource owner key (token): {self.access_token[:20]}...")
+                
                 self.oauth_session = OAuth1Session(
                     Config.ETRADE_CONSUMER_KEY,
                     client_secret=Config.ETRADE_CONSUMER_SECRET,
@@ -141,6 +144,7 @@ class ETradeClient:
                 # Test the token by making a simple API call
                 if self._test_token():
                     logger.info("eTrade API authentication successful (from token file)")
+                    logger.debug(f"Authenticated with consumer key: {Config.ETRADE_CONSUMER_KEY[:20]}...")
                     return True
                 else:
                     logger.warning("Token file exists but token is expired or invalid")
@@ -255,6 +259,8 @@ class ETradeClient:
                 self.token_path.unlink()
             
             # Create OAuth session with request token
+            logger.debug(f"Creating OAuth session for token exchange with consumer key: {Config.ETRADE_CONSUMER_KEY[:20]}...")
+            
             oauth = OAuth1Session(
                 Config.ETRADE_CONSUMER_KEY,
                 client_secret=Config.ETRADE_CONSUMER_SECRET,
@@ -447,21 +453,40 @@ class ETradeClient:
             response = self.oauth_session.get(url)
             
             if response.status_code == 200:
-                data = response.json()
-                accounts = data.get('AccountListResponse', {}).get('Accounts', {}).get('Account', [])
+                # eTrade returns XML, not JSON
+                import xml.etree.ElementTree as ET
+                
+                # Parse XML response
+                root = ET.fromstring(response.text)
+                
+                # Navigate to accounts: AccountListResponse -> Accounts -> Account
+                accounts = []
+                accounts_elem = root.find('Accounts')
+                
+                if accounts_elem is not None:
+                    for account_elem in accounts_elem.findall('Account'):
+                        account = {}
+                        # Extract all child elements
+                        for child in account_elem:
+                            account[child.tag] = child.text
+                        accounts.append(account)
+                
                 logger.info(f"Retrieved {len(accounts)} eTrade accounts")
+                logger.debug(f"Account details: {accounts}")
                 return accounts
             else:
                 logger.error(f"Failed to list accounts: {response.status_code}")
+                logger.error(f"Response: {response.text}")
                 return []
                 
         except Exception as e:
             logger.error(f"Error listing accounts: {e}")
+            logger.exception("Full traceback:")
             return []
     
     def submit_orders(self, orders: List[Order]) -> Dict[str, Any]:
         """
-        Submit orders to eTrade.
+        Submit orders to eTrade using preview + place workflow.
         
         Args:
             orders: List of validated Order objects
@@ -475,9 +500,441 @@ class ETradeClient:
         if self.paper_trading:
             return self._simulate_orders(orders)
         
-        # TODO: Implement actual order submission
-        # This will be implemented in a future phase
-        raise NotImplementedError("eTrade order submission not yet implemented")
+        try:
+            if not self.oauth_session:
+                raise ValueError("Not authenticated - call authenticate() first")
+            
+            results = []
+            
+            for order in orders:
+                # Get account hash for this account
+                account_hash = get_etrade_account_hash(order.account)
+                if not account_hash:
+                    error_msg = f"No eTrade account hash found for account: {order.account}"
+                    logger.error(error_msg)
+                    results.append({
+                        'order': order,
+                        'order_id': None,
+                        'status': 'FAILED',
+                        'error': error_msg
+                    })
+                    continue
+                
+                logger.info(
+                    f"Submitting eTrade order: {order.action} {order.quantity} {order.symbol} "
+                    f"in {order.account} ({order.order_type} @ {order.duration})"
+                )
+                
+                try:
+                    # Step 1: Preview the order
+                    preview_response = self._preview_order(account_hash, order)
+                    
+                    if not preview_response or 'previewIds' not in preview_response:
+                        raise ValueError("Failed to get preview IDs from eTrade")
+                    
+                    preview_ids = preview_response['previewIds']
+                    logger.debug(f"Got preview IDs: {preview_ids}")
+                    
+                    # Step 2: Place the order using preview IDs
+                    place_response = self._place_order(account_hash, order, preview_ids)
+                    
+                    if not place_response or 'orderIds' not in place_response:
+                        raise ValueError("Failed to place order - no order IDs returned")
+                    
+                    # Extract order ID(s)
+                    order_ids = place_response['orderIds']
+                    order_id = order_ids[0]['orderId'] if order_ids else None
+                    
+                    logger.info(f"✓ eTrade order placed successfully - Order ID: {order_id}")
+                    results.append({
+                        'order': order,
+                        'order_id': str(order_id) if order_id else None,
+                        'status': 'SUBMITTED'
+                    })
+                    
+                except Exception as e:
+                    logger.error(f"✗ Failed to submit eTrade order for {order.symbol}: {e}")
+                    results.append({
+                        'order': order,
+                        'order_id': None,
+                        'status': 'FAILED',
+                        'error': str(e)
+                    })
+            
+            # Check results
+            success_count = sum(1 for r in results if r['status'] == 'SUBMITTED')
+            
+            if success_count == 0:
+                return {
+                    'status': 'failed',
+                    'orders_submitted': 0,
+                    'message': 'All eTrade orders failed',
+                    'results': results
+                }
+            elif success_count < len(orders):
+                return {
+                    'status': 'partial',
+                    'orders_submitted': success_count,
+                    'message': f'{success_count}/{len(orders)} eTrade orders submitted successfully',
+                    'results': results
+                }
+            else:
+                return {
+                    'status': 'success',
+                    'orders_submitted': success_count,
+                    'message': f'All {len(orders)} eTrade orders submitted successfully',
+                    'results': results
+                }
+                
+        except Exception as e:
+            logger.error(f"eTrade order submission failed: {e}")
+            raise
+    
+    def _xml_to_dict(self, element) -> Dict[str, Any]:
+        """
+        Convert XML element to dictionary.
+        
+        Args:
+            element: XML element (from ElementTree)
+        
+        Returns:
+            Dictionary representation of XML
+        """
+        result = {}
+        
+        # If element has children, process them
+        if len(element) > 0:
+            for child in element:
+                child_data = self._xml_to_dict(child)
+                if child.tag in result:
+                    # If tag already exists, make it a list
+                    if not isinstance(result[child.tag], list):
+                        result[child.tag] = [result[child.tag]]
+                    result[child.tag].append(child_data)
+                else:
+                    result[child.tag] = child_data
+        else:
+            # Leaf node, just get the text
+            result = element.text
+        
+        return result
+    
+    def _build_order_detail(self, order: Order) -> Dict[str, Any]:
+        """
+        Build eTrade OrderDetail structure from Order object.
+        
+        Args:
+            order: Order object to convert
+        
+        Returns:
+            eTrade OrderDetail dictionary matching API spec
+        """
+        from src.broker_order_mapper import (
+            map_duration_to_etrade, 
+            map_order_type_to_etrade
+        )
+        
+        # Map order type and duration to eTrade values
+        price_type = map_order_type_to_etrade(order.order_type)
+        duration = map_duration_to_etrade(order.duration)
+        
+        # Build instrument with orderAction
+        # Convert action to string (in case it's an Enum)
+        action_str = order.action.value if hasattr(order.action, 'value') else str(order.action)
+        
+        instrument = {
+            "Product": {
+                "securityType": "EQ",  # Equity
+                "symbol": str(order.symbol)
+            },
+            "orderAction": str(action_str),  # Ensure it's a string, not Enum
+            "quantityType": "QUANTITY",
+            "quantity": int(order.quantity)
+        }
+        
+        # Build order detail according to eTrade API spec
+        order_detail = {
+            "orderTerm": duration,
+            "priceType": price_type,
+            "Instrument": [instrument],
+            "allOrNone": False,
+            "marketSession": "REGULAR"
+        }
+        
+        # Add prices based on order type
+        if price_type in ["LIMIT", "STOP_LIMIT", "LIMIT_ON_CLOSE"]:
+            if order.limit_price:
+                order_detail["limitPrice"] = float(order.limit_price)
+        
+        if price_type in ["STOP", "STOP_LIMIT"]:
+            if order.stop_price:
+                order_detail["stopPrice"] = float(order.stop_price)
+        
+        # NOTE: GOOD_TILL_DATE does not work with eTrade API despite being documented
+        # Causes "service not available" errors. Keeping this code commented for reference.
+        # if duration == "GOOD_TILL_DATE":
+        #     order_detail["stopTime"] = get_etrade_gtc_expiration_date()
+        #     logger.debug(f"Added stopTime for GOOD_TILL_DATE order: {order_detail['stopTime']}")
+        
+        return order_detail
+    
+    def _preview_order(self, account_id_key: str, order: Order) -> Dict[str, Any]:
+        """
+        Preview an order with eTrade before placing it.
+        
+        Args:
+            account_id_key: eTrade account ID key
+            order: Order to preview
+        
+        Returns:
+            Preview response with previewIds
+        """
+        # IMPORTANT: Must use .json extension in URL per eTrade API spec
+        url = f"{self.base_url}/v1/accounts/{account_id_key}/orders/preview.json"
+        
+        # Build order detail
+        order_detail = self._build_order_detail(order)
+        
+        # Generate client order ID
+        client_order_id = f"SHAOLIN_{order.symbol}_{int(time.time())}"
+        
+        # Build XML payload (eTrade requires XML format with application/xml content-type)
+        # Important: wetrade ALWAYS sets all three price fields to the same value
+        # This appears to be required by eTrade API even for simple LIMIT orders
+        limit_price = order_detail.get("limitPrice", "")
+        stop_price = order_detail.get("stopPrice", "")
+        
+        # Use the non-empty price value for ALL price fields (matching wetrade behavior)
+        price_value = limit_price if limit_price else stop_price
+        
+        # Get instrument details
+        instrument = order_detail["Instrument"][0]
+        
+        # Build XML payload with proper XML declaration (required by eTrade API)
+        stop_limit_price = price_value
+        
+        payload = f"""<?xml version="1.0" encoding="UTF-8"?>
+<PreviewOrderRequest>
+    <orderType>EQ</orderType>
+    <clientOrderId>{client_order_id}</clientOrderId>
+    <Order>
+        <allOrNone>{str(order_detail.get("allOrNone", False)).lower()}</allOrNone>
+        <priceType>{order_detail["priceType"]}</priceType>
+        <orderTerm>{order_detail["orderTerm"]}</orderTerm>
+        <marketSession>{order_detail.get("marketSession", "REGULAR")}</marketSession>
+        <stopPrice>{price_value}</stopPrice>
+        <limitPrice>{price_value}</limitPrice>
+        <stopLimitPrice>{price_value}</stopLimitPrice>
+        <Instrument>
+            <Product>
+                <securityType>{instrument["Product"]["securityType"]}</securityType>
+                <symbol>{instrument["Product"]["symbol"]}</symbol>
+            </Product>
+            <orderAction>{instrument["orderAction"]}</orderAction>
+            <quantityType>{instrument["quantityType"]}</quantityType>
+            <quantity>{instrument["quantity"]}</quantity>
+        </Instrument>
+    </Order>
+</PreviewOrderRequest>"""
+        
+        logger.debug(f"eTrade preview request (XML): {payload}")
+        
+        # Make preview request with XML content type
+        # Note: OAuth1Session automatically handles authentication headers
+        # Do NOT manually add consumerKey - it breaks the request!
+        headers = {
+            "Content-Type": "application/xml"
+        }
+        
+        logger.debug("=" * 80)
+        logger.debug("ETRADE PREVIEW REQUEST DEBUG INFO")
+        logger.debug("=" * 80)
+        logger.debug(f"URL: {url}")
+        logger.debug(f"Initial Headers: {headers}")
+        
+        response = self.oauth_session.post(
+            url,
+            headers=headers,
+            data=payload
+        )
+        
+        # Log the actual headers sent (including OAuth signature)
+        logger.debug(f"Actual Request Headers Sent: {dict(response.request.headers)}")
+        logger.debug(f"Response Status: {response.status_code}")
+        logger.debug("=" * 80)
+        
+        if response.status_code != 200:
+            logger.error(f"eTrade preview failed: {response.status_code} - {response.text}")
+            logger.error(f"Request URL: {url}")
+            logger.error(f"Request Headers: {dict(response.request.headers)}")
+            logger.error(f"Request Body (first 500 chars): {payload[:500]}")
+            raise ValueError(f"Preview failed: {response.status_code} - {response.text}")
+        
+        logger.debug(f"eTrade preview response: {response.text}")
+        
+        # eTrade returns JSON when .json extension is used in URL
+        try:
+            result = response.json()
+            logger.debug(f"eTrade preview response (JSON): {result}")
+            
+            # Extract preview response
+            if 'PreviewOrderResponse' in result:
+                return result['PreviewOrderResponse']
+            else:
+                return result
+                
+        except ValueError as e:
+            # Fallback to XML parsing if JSON fails
+            import xml.etree.ElementTree as ET
+            
+            logger.debug("Response is not JSON, trying XML...")
+            root = ET.fromstring(response.text)
+            
+            # Convert XML to dictionary
+            result = self._xml_to_dict(root)
+            
+            # Extract previewIds
+            preview_ids = []
+            preview_ids_elem = root.find('.//PreviewIds')
+            if preview_ids_elem is not None:
+                for preview_id_elem in preview_ids_elem.findall('previewId'):
+                    preview_ids.append({'previewId': preview_id_elem.text})
+            
+            result['previewIds'] = preview_ids
+            logger.debug(f"Extracted preview IDs from XML: {preview_ids}")
+            
+            return result
+    
+    def _place_order(self, account_id_key: str, order: Order, preview_ids: List[Dict]) -> Dict[str, Any]:
+        """
+        Place an order with eTrade using preview IDs.
+        
+        Args:
+            account_id_key: eTrade account ID key
+            order: Order to place
+            preview_ids: Preview IDs from preview response
+        
+        Returns:
+            Place response with orderIds
+        """
+        # IMPORTANT: Must use .json extension in URL per eTrade API spec
+        url = f"{self.base_url}/v1/accounts/{account_id_key}/orders/place.json"
+        
+        # Build order detail (must match preview exactly)
+        order_detail = self._build_order_detail(order)
+        
+        # Generate client order ID (should match preview for consistency)
+        client_order_id = f"SHAOLIN_{order.symbol}_{int(time.time())}"
+        
+        # Build XML payload with proper XML declaration (required by eTrade API)
+        # Important: wetrade ALWAYS sets all three price fields to the same value
+        # This appears to be required by eTrade API even for simple LIMIT orders
+        limit_price = order_detail.get("limitPrice", "")
+        stop_price = order_detail.get("stopPrice", "")
+        
+        # Use the non-empty price value for ALL price fields (matching wetrade behavior)
+        price_value = limit_price if limit_price else stop_price
+        
+        # Get instrument details
+        instrument = order_detail["Instrument"][0]
+        
+        # Build PreviewIds XML
+        preview_ids_xml = "\n".join([f"        <previewId>{pid['previewId']}</previewId>" for pid in preview_ids])
+        
+        payload = f"""<?xml version="1.0" encoding="UTF-8"?>
+<PlaceOrderRequest>
+    <orderType>EQ</orderType>
+    <clientOrderId>{client_order_id}</clientOrderId>
+    <PreviewIds>
+{preview_ids_xml}
+    </PreviewIds>
+    <Order>
+        <allOrNone>{str(order_detail.get("allOrNone", False)).lower()}</allOrNone>
+        <priceType>{order_detail["priceType"]}</priceType>
+        <orderTerm>{order_detail["orderTerm"]}</orderTerm>
+        <marketSession>{order_detail.get("marketSession", "REGULAR")}</marketSession>
+        <stopPrice>{price_value}</stopPrice>
+        <limitPrice>{price_value}</limitPrice>
+        <stopLimitPrice>{price_value}</stopLimitPrice>
+        <Instrument>
+            <Product>
+                <securityType>{instrument["Product"]["securityType"]}</securityType>
+                <symbol>{instrument["Product"]["symbol"]}</symbol>
+            </Product>
+            <orderAction>{instrument["orderAction"]}</orderAction>
+            <quantityType>{instrument["quantityType"]}</quantityType>
+            <quantity>{instrument["quantity"]}</quantity>
+        </Instrument>
+    </Order>
+</PlaceOrderRequest>"""
+        
+        logger.debug(f"eTrade place request (XML): {payload}")
+        
+        # Make place request with XML content type
+        # Note: OAuth1Session automatically handles authentication headers
+        # Do NOT manually add consumerKey - it breaks the request!
+        headers = {
+            "Content-Type": "application/xml"
+        }
+        
+        logger.debug("=" * 80)
+        logger.debug("ETRADE PLACE REQUEST DEBUG INFO")
+        logger.debug("=" * 80)
+        logger.debug(f"URL: {url}")
+        logger.debug(f"Initial Headers: {headers}")
+        
+        response = self.oauth_session.post(
+            url,
+            headers=headers,
+            data=payload
+        )
+        
+        # Log the actual headers sent (including OAuth signature)
+        logger.debug(f"Actual Request Headers Sent: {dict(response.request.headers)}")
+        logger.debug(f"Response Status: {response.status_code}")
+        logger.debug("=" * 80)
+        
+        if response.status_code != 200:
+            logger.error(f"eTrade place order failed: {response.status_code} - {response.text}")
+            logger.error(f"Request URL: {url}")
+            logger.error(f"Request Headers: {dict(response.request.headers)}")
+            logger.error(f"Request Body (first 500 chars): {payload[:500]}")
+            raise ValueError(f"Place order failed: {response.status_code} - {response.text}")
+        
+        logger.debug(f"eTrade place response: {response.text}")
+        
+        # eTrade returns JSON when .json extension is used in URL
+        try:
+            result = response.json()
+            logger.debug(f"eTrade place response (JSON): {result}")
+            
+            # Extract place response
+            if 'PlaceOrderResponse' in result:
+                return result['PlaceOrderResponse']
+            else:
+                return result
+                
+        except ValueError as e:
+            # Fallback to XML parsing if JSON fails
+            import xml.etree.ElementTree as ET
+            
+            logger.debug("Response is not JSON, trying XML...")
+            root = ET.fromstring(response.text)
+            
+            # Convert XML to dictionary
+            result = self._xml_to_dict(root)
+            
+            # Extract orderIds
+            order_ids = []
+            order_ids_elem = root.find('.//OrderIds')
+            if order_ids_elem is not None:
+                for order_id_elem in order_ids_elem.findall('orderId'):
+                    order_ids.append({'orderId': order_id_elem.text})
+            
+            result['orderIds'] = order_ids
+            logger.debug(f"Extracted order IDs from XML: {order_ids}")
+            
+            return result
     
     def _simulate_orders(self, orders: List[Order]) -> Dict[str, Any]:
         """
