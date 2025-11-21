@@ -88,6 +88,14 @@ class ETradeClient:
         self.access_token = None
         self.access_token_secret = None
         
+        # Token validation cache (to avoid rate limiting)
+        self._token_validated = False
+        self._token_validation_time = 0
+        
+        # Rate limiting protection - track last API call time
+        self._last_api_call_time = 0
+        self._min_api_call_interval = 2.0  # Minimum 2 seconds between API calls
+        
         # Base URLs - sandbox vs production
         if self.sandbox:
             self.base_url = "https://apisb.etrade.com"
@@ -142,12 +150,22 @@ class ETradeClient:
                     signature_method='HMAC-SHA1'
                 )
                 
+                # Check if token was recently validated (avoid rate limiting)
+                import time
+                current_time = time.time()
+                if self._token_validated and (current_time - self._token_validation_time) < 60:
+                    logger.debug("Token recently validated, skipping test (rate limit protection)")
+                    return True
+                
                 # Test the token by making a simple API call
                 if self._test_token():
+                    self._token_validated = True
+                    self._token_validation_time = current_time
                     logger.info("eTrade API authentication successful (from token file)")
                     logger.debug(f"Authenticated with consumer key: {Config.ETRADE_CONSUMER_KEY[:20]}...")
                     return True
                 else:
+                    self._token_validated = False
                     logger.warning("Token file exists but token is expired or invalid")
                     return False
             else:
@@ -161,6 +179,22 @@ class ETradeClient:
             logger.error("Make sure ETRADE_CONSUMER_KEY and ETRADE_CONSUMER_SECRET are set correctly")
             return False
     
+    def _enforce_rate_limit(self):
+        """
+        Enforce rate limiting by ensuring minimum time between API calls.
+        eTrade has strict rate limits, so we wait if needed.
+        """
+        import time
+        current_time = time.time()
+        time_since_last_call = current_time - self._last_api_call_time
+        
+        if time_since_last_call < self._min_api_call_interval:
+            sleep_time = self._min_api_call_interval - time_since_last_call
+            logger.debug(f"Rate limit protection: sleeping {sleep_time:.2f}s before API call")
+            time.sleep(sleep_time)
+        
+        self._last_api_call_time = time.time()
+    
     def _test_token(self) -> bool:
         """
         Test if the current access token is valid by making a simple API call.
@@ -169,6 +203,8 @@ class ETradeClient:
             True if token is valid, False otherwise
         """
         try:
+            self._enforce_rate_limit()
+            
             # Try to list accounts - simple API call to test authentication
             url = f"{self.base_url}/v1/accounts/list"
             response = self.oauth_session.get(url)
@@ -452,6 +488,8 @@ class ETradeClient:
             if not self.oauth_session:
                 logger.error("Not authenticated - call authenticate() first")
                 return []
+            
+            self._enforce_rate_limit()
             
             url = f"{self.base_url}/v1/accounts/list"
             response = self.oauth_session.get(url)
@@ -743,9 +781,16 @@ class ETradeClient:
         
         logger.debug(f"eTrade preview request (XML): {payload}")
         
+        # Enforce rate limiting to avoid eTrade API throttling
+        self._enforce_rate_limit()
+        
         # Make preview request with XML content type
         # Note: OAuth1Session automatically handles authentication headers
         # Do NOT manually add consumerKey - it breaks the request!
+        
+        # Clear any accumulated cookies (eTrade sends JSESSIONID cookies that can cause issues)
+        self.oauth_session.cookies.clear()
+        
         headers = {
             "Content-Type": "application/xml"
         }
@@ -755,6 +800,7 @@ class ETradeClient:
         logger.debug("=" * 80)
         logger.debug(f"URL: {url}")
         logger.debug(f"Initial Headers: {headers}")
+        logger.debug(f"Cookies cleared before request")
         
         response = self.oauth_session.post(
             url,
@@ -874,9 +920,16 @@ class ETradeClient:
         
         logger.debug(f"eTrade place request (XML): {payload}")
         
+        # Enforce rate limiting to avoid eTrade API throttling
+        self._enforce_rate_limit()
+        
         # Make place request with XML content type
         # Note: OAuth1Session automatically handles authentication headers
         # Do NOT manually add consumerKey - it breaks the request!
+        
+        # Clear any accumulated cookies (eTrade sends JSESSIONID cookies that can cause issues)
+        self.oauth_session.cookies.clear()
+        
         headers = {
             "Content-Type": "application/xml"
         }
@@ -886,6 +939,7 @@ class ETradeClient:
         logger.debug("=" * 80)
         logger.debug(f"URL: {url}")
         logger.debug(f"Initial Headers: {headers}")
+        logger.debug(f"Cookies cleared before request")
         
         response = self.oauth_session.post(
             url,
