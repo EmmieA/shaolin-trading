@@ -278,6 +278,20 @@ class OrdersTab(QWidget):
                 self.info_label.setText("No orders found in Excel")
                 self.set_submit_button_enabled(False)
                 self.refresh_btn.setEnabled(False)
+                self.table.setRowCount(0)  # Clear the table
+                self.status_label.setText("No orders to display")
+                
+                # Show informational dialog
+                QMessageBox.information(
+                    self,
+                    "No Orders in Excel",
+                    f"No {action} orders found in the Excel sheet.\n\n"
+                    "This is normal if:\n"
+                    "• All quantities are zero\n"
+                    "• The sheet is empty\n"
+                    "• You're not trading this symbol today\n\n"
+                    "The table will remain empty until you add data to Excel."
+                )
                 return
             
             # Save current action for refresh
@@ -360,14 +374,17 @@ class OrdersTab(QWidget):
             logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
             
             if not self.all_orders:
-                self.status_label.setText("⚠️ No orders found")
+                self.status_label.setText("No orders to display")
+                self.info_label.setText("No orders found in Excel")
                 QMessageBox.information(
                     self, 
-                    "No Orders", 
-                    "No orders found in Excel after refresh.\n\nThis can happen if:\n"
-                    "- All quantities are zero\n"
-                    "- Excel cells contain errors\n"
-                    "- The sheet is empty"
+                    "No Orders in Excel", 
+                    f"No {self.current_action} orders found in Excel after refresh.\n\n"
+                    "This is normal if:\n"
+                    "• All quantities are zero\n"
+                    "• The sheet is empty\n"
+                    "• Excel cells contain errors\n\n"
+                    "The table will remain empty until you add data to Excel."
                 )
                 # Clear the table
                 self.table.setRowCount(0)

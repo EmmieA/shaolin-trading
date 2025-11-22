@@ -83,9 +83,9 @@ class OrderValidator:
         valid_orders = []
         errors = []
         
+        # Empty list is OK - Excel might be empty
         if not orders:
-            errors.append("No orders to validate")
-            return valid_orders, errors
+            return valid_orders, errors  # Return empty with no errors
         
         for idx, order_dict in enumerate(orders, 1):
             try:
@@ -131,9 +131,8 @@ class OrderValidator:
         if len(set(lengths)) > 1:
             errors.append(f"Data length mismatch: {dict(zip(required_keys, lengths))}")
         
-        # Check for empty data
-        if not data.get('accounts'):
-            errors.append("No order data found in Excel")
+        # Empty data is OK - user might not have any orders today
+        # No error needed for empty accounts list
         
         # Validate individual values
         for idx, (account, symbol, qty, action) in enumerate(

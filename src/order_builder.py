@@ -76,7 +76,8 @@ class OrderBuilder:
             raise ValueError(error_msg)
         
         if not valid_orders:
-            raise ValueError("No valid orders to process")
+            logger.info("No valid orders found in Excel data (this is OK - Excel may be empty)")
+            return []  # Return empty list gracefully
         
         logger.info(f"Built {len(valid_orders)} valid orders")
         return valid_orders
