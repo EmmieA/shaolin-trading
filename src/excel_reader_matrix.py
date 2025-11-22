@@ -6,13 +6,13 @@ Expected layout:
     Column A: Stock symbols
     Matrix: Quantities for each account/symbol combination
 """
+import os
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 from loguru import logger
 
 from config import Config
 from src.utils.validator import OrderValidator
-from src.broker_utils import get_account_broker
 
 # Lazy import xlwings to avoid COM initialization errors on startup
 # xlwings will only be imported when actually needed
@@ -304,14 +304,10 @@ class ExcelMatrixReader:
                 except (ValueError, TypeError):
                     continue
                 
-                # Detect broker for this account
-                broker = get_account_broker(account)
-                if broker is None:
-                    logger.warning(
-                        f"Account '{account}' not found in Schwab or eTrade mappings. "
-                        f"Order for {symbol} may fail. Add ACCOUNT_HASH_{account.upper()} or "
-                        f"ETRADE_ACCOUNT_HASH_{account.upper()} to .env"
-                    )
+                # Detect if this is a Schwab account
+                account_upper = account.strip().upper()
+                schwab_key = f"ACCOUNT_HASH_{account_upper}"
+                broker = "SCHWAB" if os.getenv(schwab_key) else None
                 
                 # Add this order
                 accounts.append(account)
@@ -320,7 +316,7 @@ class ExcelMatrixReader:
                 actions.append(action)
                 order_types.append(order_type)
                 prices.append(current_price)  # Add price (may be None)
-                brokers.append(broker)  # Add broker (may be None if not found)
+                brokers.append(broker)  # Add broker (SCHWAB or None)
         
         # For LIMIT orders, use current price as limit price
         # For STOP orders, use current price as stop price

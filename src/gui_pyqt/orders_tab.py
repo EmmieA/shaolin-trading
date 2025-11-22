@@ -1,5 +1,5 @@
 """
-Orders submission tab - load from Excel and submit to Schwab/eTrade.
+Orders submission tab - load from Excel and submit to Schwab.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
@@ -15,12 +15,10 @@ from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
-from src.etrade_client import ETradeClient
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
 from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem
 from src.gui_pyqt.spacing import add_vertical_spacer
-from src.broker_utils import get_broker_icon, get_broker_display_name
 
 
 class OrdersTab(QWidget):
@@ -29,20 +27,18 @@ class OrdersTab(QWidget):
     # Signal emitted when orders are submitted
     orders_submitted = pyqtSignal(list)
     
-    def __init__(self, db: OrderDatabase, schwab_client=None, etrade_client=None, main_window=None):
+    def __init__(self, db: OrderDatabase, schwab_client=None, main_window=None):
         """
         Initialize orders tab.
         
         Args:
             db: OrderDatabase instance
             schwab_client: Shared SchwabClient instance (optional)
-            etrade_client: Shared ETradeClient instance (optional)
             main_window: Reference to MainWindow for 401 handling (optional)
         """
         super().__init__()
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
-        self.etrade_client = etrade_client  # Use shared eTrade client if provided
         self.main_window = main_window  # For 401 error handling
         self.all_orders = []  # All orders from Excel
         self.symbol_data = {}  # Organized by symbol
@@ -641,7 +637,7 @@ class OrdersTab(QWidget):
             self.table.blockSignals(False)
     
     def submit_orders(self):
-        """Submit orders to Schwab and/or eTrade based on account broker."""
+        """Submit orders to Schwab."""
         if not self.all_orders:
             QMessageBox.warning(self, "No Orders", "No orders to submit")
             return
@@ -741,9 +737,7 @@ class OrdersTab(QWidget):
                 )
                 return
         
-        # Separate orders by broker
-        schwab_orders = [o for o in orders_to_submit if o.broker == "SCHWAB"]
-        etrade_orders = [o for o in orders_to_submit if o.broker == "ETRADE"]
+        # Check for unmapped accounts
         unmapped_orders = [o for o in orders_to_submit if o.broker is None]
         
         if unmapped_orders:
@@ -751,27 +745,23 @@ class OrdersTab(QWidget):
             QMessageBox.critical(
                 self,
                 "Unmapped Accounts",
-                f"The following accounts are not mapped to any broker:\n{', '.join(unmapped_accounts)}\n\n"
-                f"Add ACCOUNT_HASH_[NAME] or ETRADE_ACCOUNT_HASH_[NAME] to your .env file."
+                f"The following accounts are not mapped to Schwab:\n{', '.join(unmapped_accounts)}\n\n"
+                f"Add ACCOUNT_HASH_[NAME] to your .env file."
             )
             self.set_submit_button_enabled(True)
             return
         
-        # Show summary with broker breakdown
+        # Show summary
         symbol_list = ", ".join(sorted(enabled_symbols))
-        broker_summary = []
-        if schwab_orders:
-            broker_summary.append(f"🔷 Schwab: {len(schwab_orders)} orders")
-        if etrade_orders:
-            broker_summary.append(f"🟢 eTrade: {len(etrade_orders)} orders")
+        order_count = len(orders_to_submit)
         
         # Confirm submission
         reply = QMessageBox.question(
             self,
             "Confirm Submission",
-            f"Submit {len(orders_to_submit)} orders for {len(enabled_symbols)} symbol(s):\n"
+            f"Submit {order_count} orders for {len(enabled_symbols)} symbol(s):\n"
             f"{symbol_list}\n\n"
-            f"{chr(10).join(broker_summary)}\n\n"
+            f"🔷 Schwab: {order_count} orders\n\n"
             f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -786,61 +776,32 @@ class OrdersTab(QWidget):
             all_results = []
             submission_errors = []
             
-            # Submit Schwab orders
-            if schwab_orders:
-                logger.info(f"Submitting {len(schwab_orders)} orders to Schwab...")
-                
-                if not self.schwab_client:
-                    logger.warning("No shared Schwab client found - creating new instance")
-                    self.schwab_client = SchwabClient()
-                    try:
-                        self.schwab_client.authenticate()
-                        logger.info("Schwab client authenticated successfully")
-                    except Exception as e:
-                        logger.error(f"Failed to authenticate Schwab client: {e}")
-                        submission_errors.append(f"Schwab authentication failed: {e}")
-                
-                if self.schwab_client:
-                    try:
-                        result = self.schwab_client.submit_orders(schwab_orders)
-                        if result.get('status') in ['success', 'simulated']:
-                            all_results.extend(result.get('results', []))
-                            logger.info(f"✓ Schwab: {len(schwab_orders)} orders submitted")
-                        else:
-                            error_msg = result.get('message', 'Unknown error')
-                            submission_errors.append(f"Schwab: {error_msg}")
-                            logger.error(f"✗ Schwab submission failed: {error_msg}")
-                    except Exception as e:
-                        submission_errors.append(f"Schwab: {str(e)}")
-                        logger.error(f"✗ Schwab submission error: {e}")
+            # Submit orders to Schwab
+            logger.info(f"Submitting {len(orders_to_submit)} orders to Schwab...")
             
-            # Submit eTrade orders
-            if etrade_orders:
-                logger.info(f"Submitting {len(etrade_orders)} orders to eTrade...")
-                
-                if not self.etrade_client:
-                    logger.warning("No shared eTrade client found - creating new instance")
-                    self.etrade_client = ETradeClient()
-                    try:
-                        self.etrade_client.authenticate()
-                        logger.info("eTrade client authenticated successfully")
-                    except Exception as e:
-                        logger.error(f"Failed to authenticate eTrade client: {e}")
-                        submission_errors.append(f"eTrade authentication failed: {e}")
-                
-                if self.etrade_client:
-                    try:
-                        result = self.etrade_client.submit_orders(etrade_orders)
-                        if result.get('status') in ['success', 'simulated']:
-                            all_results.extend(result.get('results', []))
-                            logger.info(f"✓ eTrade: {len(etrade_orders)} orders submitted")
-                        else:
-                            error_msg = result.get('message', 'Unknown error')
-                            submission_errors.append(f"eTrade: {error_msg}")
-                            logger.error(f"✗ eTrade submission failed: {error_msg}")
-                    except Exception as e:
-                        submission_errors.append(f"eTrade: {str(e)}")
-                        logger.error(f"✗ eTrade submission error: {e}")
+            if not self.schwab_client:
+                logger.warning("No shared Schwab client found - creating new instance")
+                self.schwab_client = SchwabClient()
+                try:
+                    self.schwab_client.authenticate()
+                    logger.info("Schwab client authenticated successfully")
+                except Exception as e:
+                    logger.error(f"Failed to authenticate Schwab client: {e}")
+                    submission_errors.append(f"Schwab authentication failed: {e}")
+            
+            if self.schwab_client:
+                try:
+                    result = self.schwab_client.submit_orders(orders_to_submit)
+                    if result.get('status') in ['success', 'simulated']:
+                        all_results.extend(result.get('results', []))
+                        logger.info(f"✓ Schwab: {len(orders_to_submit)} orders submitted")
+                    else:
+                        error_msg = result.get('message', 'Unknown error')
+                        submission_errors.append(f"Schwab: {error_msg}")
+                        logger.error(f"✗ Schwab submission failed: {error_msg}")
+                except Exception as e:
+                    submission_errors.append(f"Schwab: {str(e)}")
+                    logger.error(f"✗ Schwab submission error: {e}")
             
             # Check if any submissions failed
             if submission_errors and not all_results:
@@ -892,18 +853,11 @@ class OrdersTab(QWidget):
                 )
             else:
                 # Complete success
-                broker_counts = []
-                if schwab_orders:
-                    broker_counts.append(f"🔷 {len(schwab_orders)} Schwab")
-                if etrade_orders:
-                    broker_counts.append(f"🟢 {len(etrade_orders)} eTrade")
-                
                 self.status_label.setText(success_msg)
                 QMessageBox.information(
                     self,
                     "Success",
-                    f"Successfully {'simulated' if Config.PAPER_TRADING else 'submitted'} {len(orders_to_submit)} orders:\n\n"
-                    f"{', '.join(broker_counts)}"
+                    f"Successfully {'simulated' if Config.PAPER_TRADING else 'submitted'} {len(orders_to_submit)} orders to Schwab"
                 )
             
             # Emit signal

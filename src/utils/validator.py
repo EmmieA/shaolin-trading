@@ -33,7 +33,7 @@ class Order(BaseModel):
     stop_price: float | None = Field(None, gt=0, description="Stop price for STOP/STOP_LIMIT orders")
     duration: str = Field(default="DAY", description="Order duration (DAY, GTC, etc.)")
     current_price: float | None = Field(None, gt=0, description="Current market price from RTD")
-    broker: Optional[Literal["SCHWAB", "ETRADE"]] = Field(None, description="Broker for this account (auto-detected)")
+    broker: Optional[Literal["SCHWAB"]] = Field(None, description="Broker for this account (auto-detected)")
     
     @validator('symbol')
     def validate_symbol(cls, v):

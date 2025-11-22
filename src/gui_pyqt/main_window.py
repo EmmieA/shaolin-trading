@@ -17,7 +17,6 @@ from src.gui_pyqt.history_tab import HistoryTab
 from src.gui_pyqt.settings_tab import SettingsTab
 from src.database.db import OrderDatabase
 from src.schwab_client import SchwabClient
-from src.etrade_client import ETradeClient
 from src.excel_reader_matrix import ExcelMatrixReader
 from config import Config
 
@@ -53,21 +52,6 @@ class MainWindow(QMainWindow):
             logger.warning("App will continue in limited mode - order submission may fail")
             self.auth_needed = True
         
-        # Initialize shared eTrade client (single instance for all tabs)
-        logger.info("Initializing shared eTrade client...")
-        self.etrade_client = ETradeClient()
-        self.etrade_authenticated = False
-        
-        try:
-            self.etrade_authenticated = self.etrade_client.authenticate()
-            if self.etrade_authenticated:
-                logger.info("eTrade client authenticated successfully")
-            else:
-                logger.warning("eTrade authentication required - please use Settings tab to authenticate")
-        except Exception as e:
-            logger.error(f"Failed to authenticate eTrade client: {e}")
-            logger.warning("eTrade functionality will be limited")
-        
         # Setup UI
         self.setWindowTitle("Shaolin Trading - Portfolio Manager")
         self.setMinimumSize(1200, 800)
@@ -85,11 +69,11 @@ class MainWindow(QMainWindow):
         self.tabs.setIconSize(QSize(24, 24))  # Set icon size (width, height) in pixels
         layout.addWidget(self.tabs)
         
-        # Create tabs (pass shared Schwab and eTrade clients, and self reference for 401 handling)
-        self.orders_tab = OrdersTab(self.db, self.schwab_client, self.etrade_client, self)
+        # Create tabs (pass shared Schwab client and self reference for 401 handling)
+        self.orders_tab = OrdersTab(self.db, self.schwab_client, self)
         self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client, self)
         self.history_tab = HistoryTab(self.db)
-        self.settings_tab = SettingsTab(self.schwab_client, self.etrade_client)
+        self.settings_tab = SettingsTab(self.schwab_client)
         
         # Add tabs
         self.tabs.addTab(self.orders_tab, "Submit Orders")
