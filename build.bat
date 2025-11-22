@@ -9,6 +9,12 @@ echo   Shaolin Trading - Build Script
 echo ========================================
 echo.
 
+REM Clean previous build artifacts
+echo Cleaning previous build...
+if exist dist rmdir /s /q dist
+if exist build rmdir /s /q build
+echo.
+
 REM Check if pyinstaller is installed
 python -c "import PyInstaller" 2>nul
 if errorlevel 1 (

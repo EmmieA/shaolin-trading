@@ -124,7 +124,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=None,  # Add icon path here if you create one: icon='assets/app_icon.ico'
+    icon='assets/app_icon.ico',  # Custom app icon
 )
 
 coll = COLLECT(
