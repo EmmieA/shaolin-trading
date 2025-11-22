@@ -17,6 +17,25 @@ else:
 # Load environment variables from .env file in the app directory
 env_path = app_dir / '.env'
 
+# Write diagnostic info to help debug path issues
+try:
+    diagnostic_file = app_dir / 'startup_diagnostic.txt'
+    with open(diagnostic_file, 'w') as f:
+        f.write(f"=== Shaolin Trading Startup Diagnostic ===\n")
+        f.write(f"Frozen: {getattr(sys, 'frozen', False)}\n")
+        f.write(f"sys.executable: {sys.executable}\n")
+        f.write(f"app_dir: {app_dir}\n")
+        f.write(f"env_path: {env_path}\n")
+        f.write(f".env exists: {env_path.exists()}\n")
+        f.write(f"Current working dir: {Path.cwd()}\n")
+        if env_path.parent.exists():
+            files_in_dir = list(env_path.parent.glob('*'))
+            f.write(f"\nFiles in app directory:\n")
+            for file in files_in_dir[:20]:  # Limit to first 20 files
+                f.write(f"  - {file.name}\n")
+except Exception as e:
+    pass  # Silently fail if we can't write diagnostic
+
 if env_path.exists():
     load_dotenv(dotenv_path=env_path)
 else:
