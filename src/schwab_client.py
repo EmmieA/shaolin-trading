@@ -886,3 +886,105 @@ class SchwabClient:
         except Exception as e:
             logger.error(f"Exception while cancelling order {order_id}: {e}")
             return False
+    
+    def get_order_status(self, account_name: str, order_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Get current status and details of an order from Schwab API.
+        
+        Args:
+            account_name: Account name (e.g., "ORO", "M IRA")
+            order_id: Schwab order ID to retrieve
+        
+        Returns:
+            Dictionary with order details including status, or None if failed
+            
+        Example return value:
+            {
+                'orderId': 1004757740290,
+                'status': 'PENDING_ACTIVATION',  # or WORKING, FILLED, CANCELED, REJECTED, etc.
+                'symbol': 'GOOG',
+                'quantity': 1.0,
+                'filledQuantity': 0.0,
+                'remainingQuantity': 1.0,
+                'orderType': 'LIMIT',
+                'duration': 'GOOD_TILL_CANCEL',
+                'price': 270.0,
+                'cancelable': True,
+                'editable': True,
+                'enteredTime': '2025-11-22T00:47:15+0000',
+                'closeTime': None
+            }
+        """
+        if self.paper_trading:
+            logger.debug(f"PAPER TRADING: Would fetch order {order_id} status (simulating as SUBMITTED)")
+            return {
+                'orderId': order_id,
+                'status': 'QUEUED',  # Simulated status for paper trading
+                'symbol': 'SIMULATED',
+                'quantity': 0,
+                'filledQuantity': 0,
+                'remainingQuantity': 0
+            }
+        
+        self._refresh_token_if_needed()
+        
+        try:
+            account_hash = get_account_hash(account_name)
+            if not account_hash:
+                logger.error(f"No account hash found for account: {account_name}")
+                return None
+            
+            logger.debug(f"Fetching order {order_id} status from Schwab (account: {account_name})")
+            
+            # Call Schwab API to get the order
+            response = self.client.get_order(order_id, account_hash)
+            
+            if response.status_code == 200:
+                order_data = response.json()
+                
+                # Extract key fields for easier access
+                result = {
+                    'orderId': order_data.get('orderId'),
+                    'status': order_data.get('status'),
+                    'quantity': order_data.get('quantity'),
+                    'filledQuantity': order_data.get('filledQuantity', 0),
+                    'remainingQuantity': order_data.get('remainingQuantity'),
+                    'orderType': order_data.get('orderType'),
+                    'duration': order_data.get('duration'),
+                    'price': order_data.get('price'),
+                    'stopPrice': order_data.get('stopPrice'),
+                    'cancelable': order_data.get('cancelable', False),
+                    'editable': order_data.get('editable', False),
+                    'enteredTime': order_data.get('enteredTime'),
+                    'closeTime': order_data.get('closeTime'),
+                    'raw': order_data  # Keep full response for debugging
+                }
+                
+                # Extract symbol from orderLegCollection
+                leg_collection = order_data.get('orderLegCollection', [])
+                if leg_collection:
+                    instrument = leg_collection[0].get('instrument', {})
+                    result['symbol'] = instrument.get('symbol')
+                
+                logger.debug(f"✓ Order {order_id} status: {result['status']}")
+                return result
+                
+            elif response.status_code == 404:
+                logger.warning(f"Order {order_id} not found on Schwab (404) - may have been deleted")
+                return None
+                
+            elif response.status_code == 401:
+                logger.error("Get order failed - 401 Unauthorized (token expired)")
+                raise Schwab401Error("Authentication token expired. Please re-authenticate.")
+                
+            else:
+                logger.error(f"Failed to get order {order_id} - Status: {response.status_code}")
+                logger.error(f"Response: {response.text}")
+                return None
+        
+        except Schwab401Error:
+            # Re-raise 401 errors so they can be handled by the caller
+            raise
+        except Exception as e:
+            logger.error(f"Exception while getting order {order_id} status: {e}")
+            return None

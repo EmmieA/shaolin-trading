@@ -7,15 +7,48 @@ from enum import Enum
 
 
 class OrderStatus(str, Enum):
-    """Order status enumeration."""
+    """
+    Order status enumeration.
+    
+    Internal statuses (used before Schwab sync):
+    - PENDING: Order being prepared
+    - SUBMITTED: Order submitted to Schwab
+    - SIMULATED: Paper trading mode
+    
+    Schwab API statuses (returned after sync):
+    - PENDING_ACTIVATION: Order submitted, waiting to activate
+    - QUEUED: Order queued
+    - WORKING: Order is active and working
+    - FILLED: Order completely filled
+    - CANCELED: Order cancelled (Schwab spelling)
+    - CANCELLED: Order cancelled (alternative spelling)
+    - REJECTED: Order rejected by exchange
+    - REPLACED: Order replaced with new order
+    - EXPIRED: Order expired
+    - And other Schwab statuses as needed
+    """
+    # Internal statuses
     PENDING = "PENDING"
     SUBMITTED = "SUBMITTED"
+    SIMULATED = "SIMULATED"
+    
+    # Schwab statuses
+    PENDING_ACTIVATION = "PENDING_ACTIVATION"
+    AWAITING_PARENT_ORDER = "AWAITING_PARENT_ORDER"
+    AWAITING_CONDITION = "AWAITING_CONDITION"
+    AWAITING_STOP_CONDITION = "AWAITING_STOP_CONDITION"
+    AWAITING_MANUAL_REVIEW = "AWAITING_MANUAL_REVIEW"
+    AWAITING_UR_OUT = "AWAITING_UR_OUT"
+    ACCEPTED = "ACCEPTED"
+    QUEUED = "QUEUED"
+    WORKING = "WORKING"
     FILLED = "FILLED"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
-    CANCELLED = "CANCELLED"
+    CANCELED = "CANCELED"  # Schwab spelling
+    CANCELLED = "CANCELLED"  # Alternative spelling
     REPLACED = "REPLACED"
     REJECTED = "REJECTED"
-    SIMULATED = "SIMULATED"
+    EXPIRED = "EXPIRED"
 
 
 class TrackedOrder:

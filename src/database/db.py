@@ -132,7 +132,10 @@ class OrderDatabase:
     
     def get_active_orders(self) -> List[TrackedOrder]:
         """
-        Get all active orders (PENDING, SUBMITTED, PARTIALLY_FILLED, SIMULATED).
+        Get all active orders (anything NOT closed/completed).
+        
+        Closed statuses: FILLED, CANCELED, CANCELLED, REJECTED, EXPIRED, REPLACED
+        Active statuses: Everything else (PENDING, SUBMITTED, PENDING_ACTIVATION, WORKING, etc.)
         
         Returns:
             List of TrackedOrder objects
@@ -140,7 +143,7 @@ class OrderDatabase:
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT * FROM orders 
-            WHERE status IN ('PENDING', 'SUBMITTED', 'PARTIALLY_FILLED', 'SIMULATED')
+            WHERE status NOT IN ('FILLED', 'CANCELED', 'CANCELLED', 'REJECTED', 'EXPIRED', 'REPLACED')
             ORDER BY submitted_at DESC
         ''')
         

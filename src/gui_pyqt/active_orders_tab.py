@@ -57,6 +57,7 @@ class ActiveOrdersTab(QWidget):
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
         self.duration_combos = {}  # Will store {(symbol, action): QComboBox}
+        self.last_synced_time = None  # Track when we last synced with Schwab
         
         self.init_ui()
         self.load_excel_order()
@@ -105,6 +106,13 @@ class ActiveOrdersTab(QWidget):
         
         add_vertical_spacer(layout, "sm")
         
+        # Last synced timestamp
+        self.sync_label = QLabel("Not yet synced with Schwab")
+        self.sync_label.setStyleSheet("color: rgba(255, 255, 255, 0.5); font-size: 10pt; font-style: italic;")
+        layout.addWidget(self.sync_label)
+        
+        add_vertical_spacer(layout, "sm")
+        
         # Scroll area for order groups
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -139,8 +147,13 @@ class ActiveOrdersTab(QWidget):
             self.account_order = []
             self.symbol_order = []
     
-    def refresh(self):
-        """Refresh active orders from database and display grouped."""
+    def refresh(self, sync_with_schwab: bool = True):
+        """
+        Refresh active orders from database and optionally sync with Schwab.
+        
+        Args:
+            sync_with_schwab: If True, fetches current status from Schwab API and updates DB
+        """
         try:
             self.status_label.setText("Refreshing...")
             logger.info("Refreshing active orders...")
@@ -157,10 +170,11 @@ class ActiveOrdersTab(QWidget):
             # Clear existing groups
             self.clear_groups()
             
-            # Display grouped orders
+            # Display grouped orders (from database first - fast)
             if not self.order_groups:
                 self.info_label.setText("No active orders")
                 self.status_label.setText("✓ No active orders")
+                self.sync_label.setText("No orders to sync")
             else:
                 total_orders = len(orders)
                 total_groups = len(self.order_groups)
@@ -181,10 +195,121 @@ class ActiveOrdersTab(QWidget):
             
             logger.info(f"Refreshed: {len(orders)} active orders in {len(self.order_groups)} groups")
             
+            # Sync with Schwab to get current statuses
+            if sync_with_schwab and orders:
+                self._sync_order_statuses(orders)
+            
         except Exception as e:
             self.status_label.setText(f"❌ Error: {str(e)}")
             logger.error(f"Error refreshing active orders: {e}")
             QMessageBox.critical(self, "Refresh Error", f"Failed to refresh orders:\n\n{str(e)}")
+    
+    def _sync_order_statuses(self, orders: list):
+        """
+        Sync order statuses with Schwab API and update database.
+        
+        Args:
+            orders: List of TrackedOrder objects to sync
+        """
+        try:
+            from datetime import datetime
+            
+            self.status_label.setText("Syncing with Schwab...")
+            self.sync_label.setText("Syncing order statuses...")
+            logger.info(f"Syncing {len(orders)} orders with Schwab API...")
+            
+            updated_count = 0
+            failed_count = 0
+            status_changed_count = 0
+            
+            for order in orders:
+                try:
+                    # Get current status from Schwab
+                    schwab_order = self.schwab_client.get_order_status(
+                        order.account,
+                        order.schwab_order_id
+                    )
+                    
+                    if schwab_order:
+                        schwab_status = schwab_order.get('status')
+                        current_status = order.status.value if isinstance(order.status, OrderStatus) else str(order.status)
+                        
+                        logger.info(f"Order {order.id} ({order.symbol}): DB status={current_status}, Schwab status={schwab_status}")
+                        
+                        # Use Schwab's status directly - no mapping!
+                        # Check if status changed
+                        if schwab_status != current_status:
+                            logger.info(f"Order {order.id} status changed: {current_status} → {schwab_status}")
+                            
+                            # Convert to OrderStatus enum or create new one
+                            try:
+                                new_status = OrderStatus(schwab_status)
+                            except ValueError:
+                                # If Schwab status isn't in our enum, we'll need to handle it
+                                # For now, log it and keep the current status
+                                logger.warning(f"Unknown Schwab status '{schwab_status}' - adding to system")
+                                # Store it as a string in the database (our DB should handle this)
+                                new_status = schwab_status
+                            
+                            # Update database with Schwab's status
+                            filled_qty = schwab_order.get('filledQuantity', 0)
+                            self.db.update_order_status(
+                                order.id,
+                                new_status,
+                                filled_quantity=filled_qty if filled_qty > 0 else None
+                            )
+                            status_changed_count += 1
+                        
+                        updated_count += 1
+                        
+                    else:
+                        logger.warning(f"Could not get status for order {order.id} (Schwab ID: {order.schwab_order_id})")
+                        failed_count += 1
+                
+                except Schwab401Error as e:
+                    # Handle 401 authentication error
+                    self.status_label.setText("❌ Authentication expired")
+                    self.sync_label.setText("Sync failed - authentication expired")
+                    
+                    if self.main_window and hasattr(self.main_window, 'handle_401_error'):
+                        self.main_window.handle_401_error()
+                    else:
+                        QMessageBox.critical(
+                            self,
+                            "Authentication Expired",
+                            f"{str(e)}\n\nPlease go to Settings and click 'Re-authenticate with Schwab'."
+                        )
+                    return  # Stop syncing
+                
+                except Exception as e:
+                    logger.error(f"Error syncing order {order.id}: {e}")
+                    failed_count += 1
+            
+            # Update sync timestamp
+            self.last_synced_time = datetime.now()
+            sync_time_str = self.last_synced_time.strftime("%I:%M:%S %p")
+            
+            # Update UI
+            if failed_count == 0:
+                self.sync_label.setText(f"✓ Synced with Schwab at {sync_time_str}")
+                self.status_label.setText(
+                    f"✓ Synced {updated_count} orders" +
+                    (f" ({status_changed_count} status changes)" if status_changed_count > 0 else "")
+                )
+            else:
+                self.sync_label.setText(f"⚠ Partially synced at {sync_time_str} ({failed_count} failed)")
+                self.status_label.setText(f"⚠ Synced {updated_count}/{len(orders)} orders")
+            
+            logger.info(f"Sync complete: {updated_count} updated, {status_changed_count} changed, {failed_count} failed")
+            
+            # If any statuses changed, refresh the display
+            if status_changed_count > 0:
+                logger.info("Refreshing display after status changes...")
+                self.refresh(sync_with_schwab=False)  # Refresh display without re-syncing
+        
+        except Exception as e:
+            self.sync_label.setText(f"❌ Sync failed: {str(e)}")
+            logger.error(f"Error syncing with Schwab: {e}")
     
     def clear_groups(self):
         """Remove all order group cards from the layout."""
@@ -427,21 +552,29 @@ class ActiveOrdersTab(QWidget):
         row.addWidget(id_label)
         
         # Status badge
-        status_text = order.status.value.upper()
-        if status_text == "SUBMITTED":
-            status_color = "#2196F3"  # Blue
+        status_text = order.status.value.upper() if isinstance(order.status, OrderStatus) else str(order.status).upper()
+        
+        # Color mapping for all statuses
+        if status_text in ["FILLED"]:
+            status_color = "#4CAF50"  # Green - Complete
+        elif status_text in ["PARTIALLY_FILLED"]:
+            status_color = "#FF9800"  # Orange - Partial
+        elif status_text in ["CANCELED", "CANCELLED", "REJECTED", "EXPIRED"]:
+            status_color = "#9E9E9E"  # Gray - Cancelled/Done
+        elif status_text in ["WORKING", "QUEUED"]:
+            status_color = "#2196F3"  # Blue - Active
+        elif status_text in ["PENDING_ACTIVATION", "AWAITING_PARENT_ORDER", "AWAITING_CONDITION", 
+                             "AWAITING_STOP_CONDITION", "AWAITING_MANUAL_REVIEW", "AWAITING_UR_OUT",
+                             "ACCEPTED", "PENDING"]:
+            status_color = "#FFC107"  # Amber - Waiting
+        elif status_text == "SUBMITTED":
+            status_color = "#2196F3"  # Blue - Submitted
         elif status_text == "SIMULATED":
-            status_color = "#9C27B0"  # Purple (paper trading)
-        elif status_text == "FILLED":
-            status_color = "#4CAF50"  # Green
-        elif status_text == "PARTIALLY_FILLED":
-            status_color = "#FF9800"  # Orange
-        elif status_text == "CANCELLED":
-            status_color = "#9E9E9E"  # Gray
-        elif status_text == "PENDING":
-            status_color = "#FFC107"  # Amber
+            status_color = "#9C27B0"  # Purple - Paper trading
+        elif status_text == "REPLACED":
+            status_color = "#9C27B0"  # Purple - Replaced
         else:
-            status_color = "#757575"  # Gray (unknown)
+            status_color = "#757575"  # Gray - Unknown
         
         status_label = QLabel(f"  {status_text}  ")
         status_label.setStyleSheet(f"""
