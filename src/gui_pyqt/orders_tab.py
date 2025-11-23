@@ -3,7 +3,7 @@ Orders submission tab - load from Excel and submit to Schwab.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox
+    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox, QDialog
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QColor
@@ -17,7 +17,7 @@ from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
 from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
-from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem
+from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem, StyledConfirmationDialog
 from src.gui_pyqt.spacing import add_vertical_spacer
 
 
@@ -773,17 +773,20 @@ class OrdersTab(QWidget):
         order_count = len(orders_to_submit)
         
         # Confirm submission
-        reply = QMessageBox.question(
-            self,
-            "Confirm Submission",
-            f"Submit {order_count} orders for {len(enabled_symbols)} symbol(s):\n"
+        message = (
+            f"Submit {order_count} orders for {len(enabled_symbols)} symbols:\n"
             f"{symbol_list}\n\n"
-            f"🔷 Schwab: {order_count} orders\n\n"
-            f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            f"Schwab: {order_count} orders\n\n"
+            f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}"
         )
         
-        if reply != QMessageBox.StandardButton.Yes:
+        dialog = StyledConfirmationDialog(
+            parent=self,
+            message=message,
+            is_paper_trading=Config.PAPER_TRADING
+        )
+        
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         
         try:

@@ -4,7 +4,7 @@ Displays orders grouped by symbol and action (BUY/SELL).
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, 
-    QMessageBox, QScrollArea, QFrame, QGroupBox, QComboBox
+    QMessageBox, QScrollArea, QFrame, QGroupBox, QComboBox, QDialog
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QFont
@@ -19,7 +19,7 @@ from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
-from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton
+from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton, StyledConfirmationDialog
 from src.gui_pyqt.spacing import add_vertical_spacer
 
 
@@ -605,18 +605,20 @@ class ActiveOrdersTab(QWidget):
         
         # Confirmation dialog
         total_shares = sum(order.quantity for order in orders)
-        reply = QMessageBox.question(
-            self,
-            "Cancel All Orders",
+        message = (
             f"Cancel ALL {action} orders for {symbol}?\n\n"
             f"This will cancel {len(orders)} order(s) totaling {total_shares} shares:\n" +
             "\n".join([f"  • {order.account}: {order.quantity} shares (ID: {order.id})" for order in orders]) +
-            "\n\nThis action cannot be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
+            "\n\nThis action cannot be undone."
         )
         
-        if reply != QMessageBox.StandardButton.Yes:
+        dialog = StyledConfirmationDialog(
+            parent=self,
+            message=message,
+            is_paper_trading=False  # Cancel operations use live theme (not paper)
+        )
+        
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         
         try:
@@ -767,16 +769,18 @@ class ActiveOrdersTab(QWidget):
             elif new_price:
                 comparison += f"\nPrice: ${new_price:.2f}"
             
-            reply = QMessageBox.question(
-                self,
-                "Cancel && Replace Orders",
-                f"Cancel && Replace {action} orders for {symbol}?\n\n{comparison}\n\n"
-                f"This will cancel {len(orders)} old order(s) and submit {len(symbol_new_orders)} new order(s).",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No
+            message = (
+                f"Cancel & Replace {action} orders for {symbol}?\n\n{comparison}\n\n"
+                f"This will cancel {len(orders)} old order(s) and submit {len(symbol_new_orders)} new order(s)."
             )
             
-            if reply != QMessageBox.StandardButton.Yes:
+            dialog = StyledConfirmationDialog(
+                parent=self,
+                message=message,
+                is_paper_trading=Config.PAPER_TRADING
+            )
+            
+            if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             
             # Step 3: Cancel old orders via Schwab API

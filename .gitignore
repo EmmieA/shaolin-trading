@@ -19,6 +19,7 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+/startup_diagnostic.txt
 
 # Virtual environments
 venv/

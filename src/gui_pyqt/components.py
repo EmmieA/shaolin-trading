@@ -4,9 +4,12 @@ Reusable UI components for consistent styling across tabs.
 This is the PyQt6 equivalent of React components - 
 reusable widgets with encapsulated styling and behavior.
 """
-from PyQt6.QtWidgets import QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout, QTableWidgetItem
+from PyQt6.QtWidgets import (
+    QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout, 
+    QTableWidgetItem, QDialog
+)
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QFont
 import qtawesome as qta
 from pathlib import Path
 
@@ -510,4 +513,99 @@ class StyledCheckboxItem(QTableWidgetItem):
         """Toggle the checked state."""
         self._is_checked = not self._is_checked
         self._update_icon()
+
+
+class StyledConfirmationDialog(QDialog):
+    """
+    Simple styled confirmation dialog for order submission.
+    
+    Just one level up from standard Windows dialog with:
+    - Custom colored border (green for live, purple for paper)
+    - Themed buttons
+    - Clean, standard-sized layout
+    
+    Usage:
+        dialog = StyledConfirmationDialog(
+            parent=self,
+            message="Submit 25 orders for 5 symbol(s):\\nAAPL, GOOGL...",
+            is_paper_trading=True
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            # User clicked Yes
+            pass
+    """
+    
+    def __init__(self, parent=None, message="", is_paper_trading=True):
+        super().__init__(parent)
+        
+        self.setWindowTitle("CONFIRM SUBMISSION")
+        
+        # Choose theme colors based on trading mode
+        if is_paper_trading:
+            border_color = "#9C27B0"  # Purple for paper trading
+            button_color = "#9C27B0"
+            button_hover = "#7B1FA2"
+        else:
+            border_color = "#1B4D3E"  # Green for live trading
+            button_color = "#4CAF50"
+            button_hover = "#45A049"
+        
+        # Apply custom stylesheet - just subtle border and button theming
+        self.setStyleSheet(f"""
+            QDialog {{
+                border: 3px solid {border_color};
+            }}
+            QPushButton#yesButton {{
+                background-color: {button_color};
+                color: white;
+                padding: 6px 16px;
+                border: none;
+                border-radius: 8px;
+                font-weight: bold;
+            }}
+            QPushButton#yesButton:hover {{
+                background-color: {button_hover};
+            }}
+            QPushButton#noButton {{
+                background-color: #666666;
+                color: white;
+                padding: 6px 16px;
+                border: none;
+                border-radius: 8px;
+            }}
+            QPushButton#noButton:hover {{
+                background-color: #777777;
+            }}
+        """)
+        
+        # Create layout
+        layout = QVBoxLayout()
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
+        
+        # Message label
+        message_label = QLabel(message)
+        message_label.setWordWrap(True)
+        message_label.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(message_label)
+        
+        # Buttons
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        
+        cancel_button = QPushButton("Cancel")
+        cancel_button.setObjectName("noButton")
+        cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_button)
+        
+        submit_button = QPushButton("Submit")
+        submit_button.setObjectName("yesButton")
+        submit_button.clicked.connect(self.accept)
+        submit_button.setDefault(False)  # Don't make it default (safety)
+        button_layout.addWidget(submit_button)
+        
+        layout.addLayout(button_layout)
+        
+        self.setLayout(layout)
+        self.setMinimumWidth(350)
 

@@ -54,7 +54,7 @@ class MainWindow(QMainWindow):
         
         # Setup UI
         self.setWindowTitle("Shaolin Trading - Portfolio Manager")
-        self.setMinimumSize(1200, 800)
+        self.setMinimumSize(1000, 700)
         
         # Create central widget
         self.central_widget = QWidget()
