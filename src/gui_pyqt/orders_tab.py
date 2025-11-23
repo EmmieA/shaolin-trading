@@ -486,7 +486,7 @@ class OrdersTab(QWidget):
         self.table.setColumnCount(num_columns)
         
         # Set headers with extra spacing
-        headers = ['  Include  ', '  Symbol  ', '  Buy At  ', '  Limit Price  '] + [f'  {name}  ' for name in self.account_names] + ['  Action  ', '  Total Shares  ']
+        headers = ['Include', 'Symbol', 'Buy At', 'Limit Price'] + [f'  {name}  ' for name in self.account_names] + ['Action', 'Total Shares']
         self.table.setHorizontalHeaderLabels(headers)
         
         # Populate rows (preserve Excel order - no sorting)

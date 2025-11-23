@@ -146,7 +146,7 @@ def apply_custom_styles(app: QApplication):
     }
     
     QTableWidget::item {
-        padding: 12px 16px;
+        padding: 10px 14px;
         border: none;
     }
     
@@ -158,7 +158,7 @@ def apply_custom_styles(app: QApplication):
     QHeaderView::section {
         background-color: #1a1a1a;
         color: #c0c0c0;
-        padding: 12px 16px;
+        padding: 10px 14px;
         font-weight: 700;
         font-size: 12pt;
         border: none;
