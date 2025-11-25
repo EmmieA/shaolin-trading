@@ -11,7 +11,8 @@ from loguru import logger
 
 import qtawesome as qta
 
-from src.gui_pyqt.orders_tab import OrdersTab
+from src.gui_pyqt.buy_tab import BuyTab
+from src.gui_pyqt.sell_tab import SellTab
 from src.gui_pyqt.active_orders_tab import ActiveOrdersTab
 from src.gui_pyqt.history_tab import HistoryTab
 from src.gui_pyqt.settings_tab import SettingsTab
@@ -70,25 +71,27 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.tabs)
         
         # Create tabs (pass shared Schwab client and self reference for 401 handling)
-        self.orders_tab = OrdersTab(self.db, self.schwab_client, self)
+        self.buy_tab = BuyTab(self.db, self.schwab_client, self)
+        self.sell_tab = SellTab(self.db, self.schwab_client, self)
         self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client, self)
         self.history_tab = HistoryTab(self.db)
         self.settings_tab = SettingsTab(self.schwab_client)
         
         # Add tabs
-        self.tabs.addTab(self.orders_tab, "Submit Orders")
-        self.tabs.setTabIcon(0, qta.icon('mdi6.electron-framework', color='white', scale_factor=1.25))
-        # mdi6.tailwind
-        # mdi6.blur-linear
-        # mdi6.crystal-ball
-        # mdi6.drag-variant
-        # mdi6.electron-framework
+        self.tabs.addTab(self.buy_tab, "Buy Orders")
+        self.tabs.setTabIcon(0, qta.icon('mdi6.book-open-variant', color='#56CB5A', scale_factor=1.25))
+        
+        self.tabs.addTab(self.sell_tab, "Sell Orders")
+        self.tabs.setTabIcon(1, qta.icon('mdi6.run-fast', color='#F42F21', scale_factor=1.25))
+        
         self.tabs.addTab(self.active_orders_tab, "Active Orders")
-        self.tabs.setTabIcon(1, qta.icon('mdi6.chart-areaspline', color='white'))
+        self.tabs.setTabIcon(2, qta.icon('mdi6.chart-areaspline', color='white'))
+        
         self.tabs.addTab(self.history_tab, "History")
-        self.tabs.setTabIcon(2, qta.icon('mdi6.archive-clock-outline', color='white'))
+        self.tabs.setTabIcon(3, qta.icon('mdi6.archive-clock-outline', color='white'))
+        
         self.tabs.addTab(self.settings_tab, "Settings")
-        self.tabs.setTabIcon(3, qta.icon('mdi6.cog', color='white'))
+        self.tabs.setTabIcon(4, qta.icon('mdi6.cog', color='white'))
         
         # Create menu bar
         self.create_menu_bar()
@@ -99,7 +102,8 @@ class MainWindow(QMainWindow):
         self.update_status("Ready")
         
         # Connect signals
-        self.orders_tab.orders_submitted.connect(self.on_orders_submitted)
+        self.buy_tab.orders_submitted.connect(self.on_orders_submitted)
+        self.sell_tab.orders_submitted.connect(self.on_orders_submitted)
         self.active_orders_tab.order_cancelled.connect(self.on_order_cancelled)
         self.active_orders_tab.order_replaced.connect(self.on_order_replaced)
         
@@ -134,7 +138,7 @@ class MainWindow(QMainWindow):
         
         submit_action = QAction("&Submit from Excel", self)
         submit_action.setShortcut("Ctrl+S")
-        submit_action.triggered.connect(self.orders_tab.load_from_excel)
+        submit_action.triggered.connect(self.buy_tab.load_from_excel)
         orders_menu.addAction(submit_action)
         
         # Help menu

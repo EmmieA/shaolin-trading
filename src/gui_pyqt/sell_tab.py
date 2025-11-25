@@ -1,5 +1,10 @@
 """
-Orders submission tab - load from Excel and submit to Schwab.
+Sell orders submission tab - load SELL orders from Excel and submit to Schwab.
+
+Note: This tab handles SELL orders. The logic differs from BUY orders in that:
+- Uses the EXCEL_SHEET_NAME_SELL sheet
+- Filters symbols based on column O ("SELL" column with "x" markers) - TO BE IMPLEMENTED
+- May involve Schwab API calls to get current positions - TO BE IMPLEMENTED
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
@@ -8,8 +13,6 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QColor
 from loguru import logger
-from collections import defaultdict
-import qtawesome as qta
 
 from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -19,17 +22,19 @@ from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
 from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem, StyledConfirmationDialog
 from src.gui_pyqt.spacing import add_vertical_spacer
+from src.gui_pyqt.orders_common import OrderTableManager, apply_order_parameters
+import qtawesome as qta
 
 
-class OrdersTab(QWidget):
-    """Tab for submitting orders from Excel."""
+class SellTab(QWidget):
+    """Tab for submitting SELL orders from Excel."""
     
     # Signal emitted when orders are submitted
     orders_submitted = pyqtSignal(list)
     
     def __init__(self, db: OrderDatabase, schwab_client=None, main_window=None):
         """
-        Initialize orders tab.
+        Initialize sell tab.
         
         Args:
             db: OrderDatabase instance
@@ -41,9 +46,6 @@ class OrdersTab(QWidget):
         self.schwab_client = schwab_client  # Use shared client if provided
         self.main_window = main_window  # For 401 error handling
         self.all_orders = []  # All orders from Excel
-        self.symbol_data = {}  # Organized by symbol
-        self.account_names = []  # List of account names
-        self.current_action = None  # Track last loaded action (BUY/SELL)
         
         self.init_ui()
     
@@ -53,24 +55,11 @@ class OrdersTab(QWidget):
         self.setLayout(layout)
         
         # Header (using reusable TabTitle component)
-        header = TabTitle("Submit Orders from Excel")
+        header = TabTitle("Submit SELL Orders from Excel")
         layout.addWidget(header)
         
         # Action buttons (using reusable ChipButton component)
         button_layout = QHBoxLayout()
-        
-        # Load BUY chip
-        self.load_buy_btn = ChipButton(
-            text="Load Buy Orders",
-            icon="mdi6.book-open-variant",
-            color="#56CB5A",
-            icon_size=24
-        )
-        self.load_buy_btn.clicked.connect(lambda: self.load_from_excel("BUY"))
-        button_layout.addWidget(self.load_buy_btn)
-        
-        # Spacing between chips
-        button_layout.addSpacing(6)
         
         # Load SELL chip
         self.load_sell_btn = ChipButton(
@@ -79,8 +68,7 @@ class OrdersTab(QWidget):
             color="#F42F21",
             icon_size=24
         )
-        self.load_sell_btn.clicked.connect(lambda: self.load_from_excel("SELL"))
-        self.load_sell_btn.setEnabled(False)  # Disable until Sell sheet is ready
+        self.load_sell_btn.clicked.connect(self.load_from_excel)
         button_layout.addWidget(self.load_sell_btn)
         
         # Spacing between chips
@@ -142,10 +130,10 @@ class OrdersTab(QWidget):
         self.submit_btn.setIconSize(QSize(28, 28))  # Set icon size (width, height) in pixels
         self.submit_btn.clicked.connect(self.submit_orders)
         self.submit_btn.setEnabled(False)
-        # Style respects enabled/disabled states
+        # Style respects enabled/disabled states - using red theme for SELL
         self.submit_btn.setStyleSheet("""
             QPushButton {
-                background-color: #4CAF50;
+                background-color: #F42F21;
                 color: white;
                 padding: 10px;
                 font-weight: bold;
@@ -153,11 +141,11 @@ class OrdersTab(QWidget):
                 border: none;  /* Remove theme border */
             }
             QPushButton:hover {
-                background-color: #45a049;
+                background-color: #d62916;
                 border: none;
             }
             QPushButton:pressed {
-                background-color: #3d8b40;
+                background-color: #b82212;
                 border: none;
             }
             QPushButton:disabled {
@@ -176,7 +164,7 @@ class OrdersTab(QWidget):
         layout.addLayout(order_instructions_layout)
                 
         # Info label
-        self.info_label = QLabel("Click 'Load BUY Orders' or 'Load SELL Orders' to read from Excel")
+        self.info_label = QLabel("Click 'Load SELL Orders' to read from Excel")
         layout.addWidget(self.info_label)
         
         # Orders table (will be dynamically sized)
@@ -204,39 +192,19 @@ class OrdersTab(QWidget):
         
         layout.addWidget(self.table)
         
+        # Initialize table manager (shared logic)
+        self.table_manager = OrderTableManager(self.table)
+        
         # Status label
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
     
     def update_price_columns_state(self):
         """Update Limit Price column based on selected Order Type."""
-        if not hasattr(self, 'table') or self.table.rowCount() == 0:
+        if not hasattr(self, 'table_manager'):
             return
-        
         order_type = self.order_type_combo.currentText()
-        
-        # Define when Limit Price column is editable
-        # Limit Price = column 3
-        # Note: Stop Price is always set to Buy At price behind the scenes
-        limit_editable = order_type in ['LIMIT', 'STOP_LIMIT', 'TRAILSTOPLIMIT', 'LOC']
-        
-        logger.info(f"Updating price column for order type '{order_type}': Limit editable={limit_editable}")
-        
-        # Update all rows
-        for row in range(self.table.rowCount()):
-            # Update Limit Price column (column 3)
-            limit_item = self.table.item(row, 3)
-            if limit_item and limit_item.text() != "-":
-                if limit_editable:
-                    # Make editable with teal highlight
-                    limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEditable)
-                    limit_item.setBackground(QColor('#0d4d47'))  # Dark teal - editable
-                    limit_item.setForeground(QColor('#14b8a6'))  # Bright teal text
-                else:
-                    # Make read-only with dark gray background
-                    limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-                    limit_item.setBackground(QColor('#1a1a1a'))  # Very dark gray
-                    limit_item.setForeground(QColor('#666666'))  # Dim gray text
+        self.table_manager.update_price_columns_state(order_type)
     
     def set_submit_button_enabled(self, enabled: bool):
         """Enable or disable submit button with appropriate icon color."""
@@ -246,15 +214,15 @@ class OrdersTab(QWidget):
         else:
             self.submit_btn.setIcon(qta.icon('mdi6.send', color='gray'))
     
-    def load_from_excel(self, action: str = "BUY"):
+    def load_from_excel(self):
         """
-        Load orders from Excel.
+        Load SELL orders from Excel.
         
-        Args:
-            action: BUY or SELL
+        TODO: Add logic to filter by column O ("SELL" column with "x" markers)
+        TODO: Add Schwab API calls to get current positions for quantity validation
         """
         try:
-            self.status_label.setText(f"Loading {action} orders from Excel...")
+            self.status_label.setText("Loading SELL orders from Excel...")
             
             # Get selected order type and duration (for building orders from Excel)
             order_type = self.order_type_combo.currentText()
@@ -262,17 +230,20 @@ class OrdersTab(QWidget):
             
             # Read from Excel
             reader = ExcelMatrixReader()
-            sheet_name = Config.EXCEL_SHEET_NAME_BUY if action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
+            sheet_name = Config.EXCEL_SHEET_NAME_SELL
             
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
-                action=action,
+                action="SELL",
                 order_type=order_type,
                 duration=duration
             )
             
             # Build orders
             self.all_orders = OrderBuilder.build_orders(excel_data)
+            
+            # TODO: Filter orders based on column O ("SELL" column with "x" markers)
+            # For now, all non-zero quantity orders are included
             
             if not self.all_orders:
                 self.info_label.setText("No orders found in Excel")
@@ -285,31 +256,29 @@ class OrdersTab(QWidget):
                 QMessageBox.information(
                     self,
                     "No Orders in Excel",
-                    f"No {action} orders found in the Excel sheet.\n\n"
+                    "No SELL orders found in the Excel sheet.\n\n"
                     "This is normal if:\n"
                     "• All quantities are zero\n"
                     "• The sheet is empty\n"
-                    "• You're not trading this symbol today\n\n"
+                    "• No symbols are marked for selling\n\n"
                     "The table will remain empty until you add data to Excel."
                 )
                 return
             
-            # Save current action for refresh
-            self.current_action = action
+            # Organize and display using table manager
+            self.table_manager.organize_by_symbol(self.all_orders)
+            self.table_manager.display_orders()
             
-            # Organize by symbol
-            self.organize_by_symbol()
+            # Update price column states based on current selection
+            self.update_price_columns_state()
             
-            # Display in table
-            self.display_orders()
-            
-            symbol_count = len(self.symbol_data)
-            self.info_label.setText(f"Loaded {len(self.all_orders)} orders ({symbol_count} symbols) from Excel")
-            self.status_label.setText(f"✓ Ready to submit orders")
+            symbol_count = len(self.table_manager.symbol_data)
+            self.info_label.setText(f"Loaded {len(self.all_orders)} SELL orders ({symbol_count} symbols) from Excel")
+            self.status_label.setText("✓ Ready to submit orders")
             self.set_submit_button_enabled(True)
             self.refresh_btn.setEnabled(True)
             
-            logger.info(f"Loaded {len(self.all_orders)} {action} orders from Excel")
+            logger.info(f"Loaded {len(self.all_orders)} SELL orders from Excel")
             
         except Exception as e:
             self.status_label.setText(f"❌ Error: {str(e)}")
@@ -326,24 +295,12 @@ class OrdersTab(QWidget):
     
     def refresh_from_excel(self):
         """Refresh order quantities from Excel, preserving checkbox states."""
-        if not self.current_action:
-            QMessageBox.warning(self, "No Orders", "Load orders first before refreshing")
-            return
-        
         try:
             self.status_label.setText("Refreshing from Excel...")
             logger.info("Starting refresh from Excel...")
             
             # Save current checkbox states
-            enabled_symbols = set()
-            all_current_symbols = set()
-            for row in range(self.table.rowCount()):
-                symbol = self.table.item(row, 1).text()
-                all_current_symbols.add(symbol)
-                checkbox_item = self.table.item(row, 0)
-                if checkbox_item and checkbox_item.checkState() == Qt.CheckState.Checked:
-                    enabled_symbols.add(symbol)
-            
+            enabled_symbols, all_current_symbols = self.table_manager.save_checkbox_states()
             logger.info(f"Saved {len(enabled_symbols)} enabled symbols from {len(all_current_symbols)} total")
             
             # Get selected order type and duration
@@ -354,12 +311,12 @@ class OrdersTab(QWidget):
             self.status_label.setText("Reading Excel file...")
             logger.info("Creating Excel reader...")
             reader = ExcelMatrixReader()
-            sheet_name = Config.EXCEL_SHEET_NAME_BUY if self.current_action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
+            sheet_name = Config.EXCEL_SHEET_NAME_SELL
             
             logger.info(f"Reading sheet: {sheet_name}")
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
-                action=self.current_action,
+                action="SELL",
                 order_type=order_type,
                 duration=duration
             )
@@ -371,6 +328,8 @@ class OrdersTab(QWidget):
             logger.info("Building and validating orders...")
             self.all_orders = OrderBuilder.build_orders(excel_data)
             
+            # TODO: Filter orders based on column O ("SELL" column with "x" markers)
+            
             logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
             
             if not self.all_orders:
@@ -379,7 +338,7 @@ class OrdersTab(QWidget):
                 QMessageBox.information(
                     self, 
                     "No Orders in Excel", 
-                    f"No {self.current_action} orders found in Excel after refresh.\n\n"
+                    "No SELL orders found in Excel after refresh.\n\n"
                     "This is normal if:\n"
                     "• All quantities are zero\n"
                     "• The sheet is empty\n"
@@ -392,33 +351,22 @@ class OrdersTab(QWidget):
                 self.refresh_btn.setEnabled(False)
                 return
             
-            # Reorganize by symbol
+            # Reorganize and display
             self.status_label.setText("Organizing data...")
             logger.info("Organizing orders by symbol...")
-            self.organize_by_symbol()
+            self.table_manager.organize_by_symbol(self.all_orders)
             
-            # Redisplay table
             self.status_label.setText("Updating display...")
             logger.info("Displaying orders in table...")
-            self.display_orders()
+            self.table_manager.display_orders()
+            
+            # Update price column states
+            self.update_price_columns_state()
             
             # Restore checkbox states
             self.status_label.setText("Restoring selections...")
             logger.info("Restoring checkbox states...")
-            symbols_removed = all_current_symbols - set(self.symbol_data.keys())
-            symbols_added = set(self.symbol_data.keys()) - all_current_symbols
-            
-            for row in range(self.table.rowCount()):
-                symbol = self.table.item(row, 1).text()
-                checkbox_item = self.table.item(row, 0)
-                if checkbox_item:
-                    # If symbol existed before, use its previous state
-                    # If symbol is new, default to enabled
-                    if symbol in all_current_symbols:
-                        state = Qt.CheckState.Checked if symbol in enabled_symbols else Qt.CheckState.Unchecked
-                        checkbox_item.setCheckState(state)
-                    else:
-                        checkbox_item.setCheckState(Qt.CheckState.Checked)  # New symbol, enable by default
+            symbols_removed, symbols_added = self.table_manager.restore_checkbox_states(enabled_symbols, all_current_symbols)
             
             # Log changes
             if symbols_removed:
@@ -426,7 +374,7 @@ class OrdersTab(QWidget):
             if symbols_added:
                 logger.info(f"Symbols added: {', '.join(sorted(symbols_added))}")
             
-            symbol_count = len(self.symbol_data)
+            symbol_count = len(self.table_manager.symbol_data)
             removed_count = len(symbols_removed)
             added_count = len(symbols_added)
             
@@ -437,7 +385,7 @@ class OrdersTab(QWidget):
                 info_parts.append(f"{added_count} symbols added")
             
             self.info_label.setText(" | ".join(info_parts))
-            self.status_label.setText(f"✓ Refreshed - Ready to submit")
+            self.status_label.setText("✓ Refreshed - Ready to submit")
             
             logger.info(f"Refresh complete: {len(self.all_orders)} orders, {symbol_count} symbols")
             
@@ -445,162 +393,6 @@ class OrdersTab(QWidget):
             self.status_label.setText(f"❌ Refresh failed: {str(e)}")
             QMessageBox.critical(self, "Refresh Failed", f"Failed to refresh from Excel:\n\n{str(e)}")
             logger.error(f"Refresh failed: {e}")
-    
-    def organize_by_symbol(self):
-        """Organize orders by symbol for table display."""
-        # Group orders by symbol
-        symbol_orders = defaultdict(lambda: {'action': '', 'price': None, 'accounts': {}})
-        accounts_list = []  # Preserve order from Excel
-        accounts_seen = set()
-        
-        for order in self.all_orders:
-            symbol = order.symbol
-            account = order.account
-            symbol_orders[symbol]['action'] = order.action
-            symbol_orders[symbol]['price'] = order.current_price  # Current market price from Excel
-            symbol_orders[symbol]['accounts'][account] = order.quantity
-            
-            # Add account to list in order of first appearance (Excel order)
-            if account not in accounts_seen:
-                accounts_list.append(account)
-                accounts_seen.add(account)
-        
-        self.symbol_data = dict(symbol_orders)
-        self.account_names = accounts_list  # Maintains Excel order
-    
-    def display_orders(self):
-        """Display orders in table organized by symbol."""
-        if not self.symbol_data:
-            return
-        
-        # Block signals during initial population to avoid triggering itemChanged
-        self.table.blockSignals(True)
-        
-        # Set up table structure
-        num_symbols = len(self.symbol_data)
-        num_accounts = len(self.account_names)
-        
-        # Columns: Include | Symbol | Buy At | Limit Price | Account1 | Account2 | ... | Action | Total Shares
-        num_columns = 6 + num_accounts
-        self.table.setRowCount(num_symbols)
-        self.table.setColumnCount(num_columns)
-        
-        # Set headers with extra spacing
-        headers = ['Include', 'Symbol', 'Buy At', 'Limit Price'] + [f'  {name}  ' for name in self.account_names] + ['Action', 'Total Shares']
-        self.table.setHorizontalHeaderLabels(headers)
-        
-        # Populate rows (preserve Excel order - no sorting)
-        for row, (symbol, data) in enumerate(self.symbol_data.items()):
-            # Include checkbox (styled component for consistent appearance)
-            checkbox_item = StyledCheckboxItem(icon_size=28)
-            self.table.setItem(row, 0, checkbox_item)
-            
-            # Symbol (bold, read-only)
-            symbol_item = QTableWidgetItem(symbol)
-            symbol_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            font = symbol_item.font()
-            font.setBold(True)
-            symbol_item.setFont(font)
-            self.table.setItem(row, 1, symbol_item)
-            
-            # Buy At price (formatted as currency, green, right-aligned, read-only)
-            price = data.get('price')
-            if price is not None:
-                price_item = QTableWidgetItem(f"${price:.2f}")
-                price_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-                price_item.setForeground(Qt.GlobalColor.darkGreen)
-                font = price_item.font()
-                font.setBold(True)
-                price_item.setFont(font)
-                price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.table.setItem(row, 2, price_item)
-            else:
-                # No price available
-                price_item = QTableWidgetItem("-")
-                price_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-                price_item.setForeground(Qt.GlobalColor.gray)
-                price_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.table.setItem(row, 2, price_item)
-            
-            # Limit Price (editable, defaults to Buy At price)
-            if price is not None:
-                limit_item = QTableWidgetItem(f"{price:.2f}")
-                limit_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                limit_item.setData(Qt.ItemDataRole.UserRole, price)  # Store raw value
-                self.table.setItem(row, 3, limit_item)
-            else:
-                limit_item = QTableWidgetItem("-")
-                limit_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-                limit_item.setForeground(Qt.GlobalColor.gray)
-                limit_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.table.setItem(row, 3, limit_item)
-            
-            # Note: Stop Price is not shown in UI but will be set to Buy At price for API calls
-            
-            # Quantities for each account (right-aligned)
-            total_qty = 0
-            for col_idx, account in enumerate(self.account_names):
-                qty = data['accounts'].get(account, 0)
-                if qty > 0:
-                    qty_item = QTableWidgetItem(str(qty))
-                    qty_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    self.table.setItem(row, 4 + col_idx, qty_item)
-                    total_qty += qty
-                else:
-                    item = QTableWidgetItem("-")
-                    item.setForeground(Qt.GlobalColor.gray)
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    self.table.setItem(row, 4 + col_idx, item)
-            
-            # Action (read-only)
-            action_col = 4 + num_accounts
-            action_item = QTableWidgetItem(data['action'])
-            action_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            self.table.setItem(row, action_col, action_item)
-            
-            # Total Shares (sum of all accounts, bold, right-aligned, read-only, last column)
-            total_col = 4 + num_accounts + 1
-            total_item = QTableWidgetItem(str(total_qty))
-            total_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            total_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            font = total_item.font()
-            font.setBold(True)
-            total_item.setFont(font)
-            self.table.setItem(row, total_col, total_item)
-        
-        # Resize columns to fit content (important after font size changes!)
-        self.table.resizeColumnsToContents()
-        
-        # Add generous padding to all columns for breathing room
-        for col in range(self.table.columnCount()):
-            current_width = self.table.columnWidth(col)
-            self.table.setColumnWidth(col, current_width + 40)  # Add 40px padding
-        
-        # Ensure minimum widths for readability
-        action_col = 4 + num_accounts
-        total_col = 4 + num_accounts + 1
-        min_widths = {
-            0: 100,  # Include checkbox column
-            1: 120,  # Symbol column
-            2: 100,  # Buy At price column
-            3: 120,  # Limit Price column
-            action_col: 100,  # Action column
-            total_col: 120,  # Total Shares column (last)
-        }
-        for col, min_width in min_widths.items():
-            if self.table.columnWidth(col) < min_width:
-                self.table.setColumnWidth(col, min_width)
-        
-        # Account columns get minimum width too
-        for col in range(4, action_col):
-            if self.table.columnWidth(col) < 90:
-                self.table.setColumnWidth(col, 90)
-        
-        # Re-enable signals now that table is populated
-        self.table.blockSignals(False)
-        
-        # Update price columns based on current order type selection
-        self.update_price_columns_state()
     
     def on_quantity_changed(self, item):
         """Recalculate total when a quantity is edited."""
@@ -611,20 +403,13 @@ class OrdersTab(QWidget):
         col = item.column()
         
         # Only recalculate if a quantity column was changed (columns 4 to 4+num_accounts-1)
-        num_accounts = len(self.account_names)
+        num_accounts = len(self.table_manager.account_names)
         if col < 4 or col >= 4 + num_accounts:
             return
         
         # Validate that the new value is a valid integer
         try:
-            new_value = item.text().strip()
-            if new_value == "" or new_value == "-":
-                # Treat empty or "-" as 0
-                qty = 0
-            else:
-                qty = int(new_value)
-                if qty < 0:
-                    raise ValueError("Quantity cannot be negative")
+            qty = self.table_manager.validate_quantity_input(item.text())
         except ValueError:
             # Invalid input, revert to previous value or 0
             self.table.blockSignals(True)
@@ -634,38 +419,16 @@ class OrdersTab(QWidget):
             return
         
         # Recalculate the total for this row
-        total_qty = 0
-        for account_col in range(4, 4 + num_accounts):
-            cell_item = self.table.item(row, account_col)
-            if cell_item:
-                cell_text = cell_item.text().strip()
-                if cell_text and cell_text != "-":
-                    try:
-                        total_qty += int(cell_text)
-                    except ValueError:
-                        pass
-        
-        # Update the Total Shares column (last column, block signals to avoid infinite loop)
-        total_col = 4 + num_accounts + 1
-        total_item = self.table.item(row, total_col)
-        if total_item:
-            self.table.blockSignals(True)
-            total_item.setText(str(total_qty))
-            self.table.blockSignals(False)
+        self.table_manager.recalculate_total(row)
     
     def submit_orders(self):
-        """Submit orders to Schwab."""
+        """Submit SELL orders to Schwab."""
         if not self.all_orders:
             QMessageBox.warning(self, "No Orders", "No orders to submit")
             return
         
         # Get only enabled symbols
-        enabled_symbols = set()
-        for row in range(self.table.rowCount()):
-            checkbox_item = self.table.item(row, 0)
-            if checkbox_item and checkbox_item.checkState() == Qt.CheckState.Checked:
-                symbol = self.table.item(row, 1).text()
-                enabled_symbols.add(symbol)
+        enabled_symbols = self.table_manager.get_enabled_symbols()
         
         if not enabled_symbols:
             QMessageBox.warning(self, "No Orders", "No symbols enabled. Check at least one symbol to submit.")
@@ -682,77 +445,22 @@ class OrdersTab(QWidget):
         current_order_type = self.order_type_combo.currentText()
         current_duration = self.duration_combo.currentText()
         logger.info(f"Applying current selections: order_type='{current_order_type}', duration='{current_duration}'")
-        print(f"DEBUG: At submit time - order_type='{current_order_type}', duration='{current_duration}'")
         
-        # Build a map of symbol -> (buy_at_price, limit_price) from table
-        symbol_prices = {}
-        for row in range(self.table.rowCount()):
-            symbol_item = self.table.item(row, 1)
-            if symbol_item:
-                symbol = symbol_item.text()
-                
-                # Read Buy At price from column 2 (this becomes stop_price)
-                buy_at_item = self.table.item(row, 2)
-                buy_at_price = None
-                if buy_at_item and buy_at_item.text() not in ["-", ""]:
-                    try:
-                        # Remove $ if present
-                        price_text = buy_at_item.text().replace('$', '').strip()
-                        buy_at_price = float(price_text)
-                    except ValueError:
-                        logger.warning(f"Invalid buy at price for {symbol}: {buy_at_item.text()}")
-                
-                # Read Limit Price from column 3
-                limit_item = self.table.item(row, 3)
-                limit_price = None
-                if limit_item and limit_item.text() not in ["-", ""]:
-                    try:
-                        limit_price = float(limit_item.text())
-                    except ValueError:
-                        logger.warning(f"Invalid limit price for {symbol}: {limit_item.text()}")
-                
-                symbol_prices[symbol] = (buy_at_price, limit_price)
+        # Get symbol prices from table
+        symbol_prices = self.table_manager.get_symbol_prices()
         
-        # Update all orders with current combo box selections and prices from table
-        for order in orders_to_submit:
-            order.order_type = current_order_type
-            order.duration = current_duration
-            
-            # Get prices from table for this symbol
-            if order.symbol in symbol_prices:
-                buy_at_price, limit_price = symbol_prices[order.symbol]
-                
-                # Only set prices based on order type
-                if current_order_type in ['LIMIT', 'STOP_LIMIT', 'LOC']:
-                    order.limit_price = limit_price
-                else:
-                    order.limit_price = None  # Clear limit price for non-LIMIT orders
-                
-                if current_order_type in ['STOP', 'STOP_LIMIT', 'TRAILSTOP']:
-                    order.stop_price = buy_at_price  # Stop price is the Buy At price
-                else:
-                    order.stop_price = None  # Clear stop price for non-STOP orders
-                
-                logger.info(f"Applied prices for {order.symbol}: order_type={current_order_type}, limit=${order.limit_price}, stop=${order.stop_price}")
-            
-            # Validate that required prices are set
-            if current_order_type in ['LIMIT', 'STOP_LIMIT', 'LOC'] and not order.limit_price:
-                QMessageBox.critical(
-                    self,
-                    "Missing Limit Price",
-                    f"Cannot submit {current_order_type} order for {order.symbol} - no limit price set.\n\n"
-                    "Please ensure the Limit Price column has a valid price."
-                )
-                return
-            
-            if current_order_type in ['STOP', 'STOP_LIMIT'] and not order.stop_price:
-                QMessageBox.critical(
-                    self,
-                    "Missing Buy At Price",
-                    f"Cannot submit {current_order_type} order for {order.symbol} - no Buy At price available.\n\n"
-                    "The Buy At price is used as the stop price."
-                )
-                return
+        # Apply order parameters and validate
+        orders_to_submit, validation_errors = apply_order_parameters(
+            orders_to_submit, current_order_type, current_duration, symbol_prices
+        )
+        
+        if validation_errors:
+            QMessageBox.critical(
+                self,
+                "Order Validation Failed",
+                "\n\n".join(validation_errors)
+            )
+            return
         
         # Check for unmapped accounts
         unmapped_orders = [o for o in orders_to_submit if o.broker is None]
@@ -774,7 +482,7 @@ class OrdersTab(QWidget):
         
         # Confirm submission
         message = (
-            f"Submit {order_count} orders for {len(enabled_symbols)} symbols:\n"
+            f"Submit {order_count} SELL orders for {len(enabled_symbols)} symbols:\n"
             f"{symbol_list}\n\n"
             f"Schwab: {order_count} orders\n\n"
             f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}"
@@ -885,9 +593,6 @@ class OrdersTab(QWidget):
             
             # Clear orders
             self.all_orders = []
-            self.symbol_data = {}
-            self.account_names = []
-            self.current_action = None
             self.table.setRowCount(0)
             self.set_submit_button_enabled(False)
             self.refresh_btn.setEnabled(False)
