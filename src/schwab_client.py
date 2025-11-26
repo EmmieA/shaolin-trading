@@ -798,6 +798,81 @@ class SchwabClient:
             logger.error(f"Error getting quote for {symbol}: {e}")
             return {}
     
+    def get_positions_for_symbol(self, symbol: str, account_names: List[str]) -> Dict[str, int]:
+        """
+        Get current positions for a specific symbol across multiple accounts.
+        
+        Args:
+            symbol: Stock symbol to query
+            account_names: List of account names to check
+        
+        Returns:
+            Dictionary mapping account_name -> quantity
+            Accounts with no position will have quantity=0
+        """
+        positions = {}
+        
+        if self.paper_trading:
+            logger.info(f"PAPER TRADING - Simulating positions for {symbol}")
+            # Return zero positions in paper trading mode
+            for account_name in account_names:
+                positions[account_name] = 0
+            return positions
+        
+        self._refresh_token_if_needed()
+        
+        for account_name in account_names:
+            account_hash = get_account_hash(account_name)
+            
+            if not account_hash:
+                logger.warning(f"No account hash for {account_name}, skipping")
+                positions[account_name] = 0
+                continue
+            
+            try:
+                # Get account info with positions
+                response = self.client.get_account(
+                    account_hash=account_hash,
+                    fields=self.client.Account.Fields.POSITIONS
+                )
+                
+                if response.status_code == 200:
+                    account_data = response.json()
+                    
+                    # Navigate the Schwab API response structure
+                    # Typical structure: {"securitiesAccount": {"positions": [...]}}
+                    securities_account = account_data.get('securitiesAccount', {})
+                    positions_list = securities_account.get('positions', [])
+                    
+                    # Find the position for this symbol
+                    quantity = 0
+                    for position in positions_list:
+                        instrument = position.get('instrument', {})
+                        pos_symbol = instrument.get('symbol', '')
+                        
+                        if pos_symbol.upper() == symbol.upper():
+                            # Get the quantity (longQuantity for long positions)
+                            quantity = int(position.get('longQuantity', 0))
+                            break
+                    
+                    positions[account_name] = quantity
+                    logger.debug(f"{account_name}: {symbol} = {quantity} shares")
+                    
+                elif response.status_code == 401:
+                    logger.error("401 Unauthorized - token may be expired")
+                    raise Schwab401Error("Schwab API returned 401 Unauthorized. Please re-authenticate.")
+                else:
+                    logger.error(f"Failed to get positions for {account_name}: Status {response.status_code}")
+                    positions[account_name] = 0
+                    
+            except Schwab401Error:
+                raise  # Re-raise 401 errors
+            except Exception as e:
+                logger.error(f"Error getting positions for {account_name}/{symbol}: {e}")
+                positions[account_name] = 0
+        
+        return positions
+    
     def validate_accounts(self, account_names: List[str]) -> bool:
         """
         Validate that accounts exist and are accessible via Schwab API.

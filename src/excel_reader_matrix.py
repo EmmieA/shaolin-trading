@@ -104,9 +104,16 @@ class ExcelMatrixReader:
             # Read current prices column (optional, from RTD)
             current_prices = []
             if Config.CELL_CURRENT_PRICE:
-                prices_range = Config.CELL_CURRENT_PRICE  # e.g., "D2:D50"
+                prices_range = Config.CELL_CURRENT_PRICE  # e.g., "AA2:AA50"
                 logger.debug(f"Reading current prices from: {prices_range}")
                 current_prices = self._read_range(sheet, prices_range)
+            
+            # Read SELL marker column (optional, for SELL filtering)
+            sell_markers = []
+            if Config.CELL_SELL_MARKER:
+                markers_range = Config.CELL_SELL_MARKER  # e.g., "O2:O50"
+                logger.debug(f"Reading SELL markers from: {markers_range}")
+                sell_markers = self._read_range(sheet, markers_range)
             
             # Read quantities matrix (starting from B2)
             quantities_range = Config.CELL_QUANTITIES  # e.g., "B2:Z50"
@@ -120,6 +127,7 @@ class ExcelMatrixReader:
                 symbols,
                 quantities_matrix,
                 current_prices,
+                sell_markers,
                 action,
                 order_type,
                 duration
@@ -232,6 +240,7 @@ class ExcelMatrixReader:
                          symbols: List[str],
                          quantities_matrix: List[List[Any]],
                          current_prices: List[str],
+                         sell_markers: List[str],
                          action: str,
                          order_type: str,
                          duration: str = "DAY") -> Dict[str, List[Any]]:
@@ -243,12 +252,13 @@ class ExcelMatrixReader:
             symbols: List of stock symbols from first column
             quantities_matrix: 2D array of quantities
             current_prices: List of current prices (from RTD, parallel to symbols)
+            sell_markers: List of SELL markers (from column O, parallel to symbols)
             action: BUY or SELL
             order_type: Order type
             duration: Order duration (DAY, GTC, etc.)
         
         Returns:
-            Dictionary with parallel lists for orders
+            Dictionary with parallel lists for orders, including sell_markers
         """
         accounts = []
         order_symbols = []
@@ -340,6 +350,17 @@ class ExcelMatrixReader:
             # Use the duration passed in (DAY, GTC, etc.)
             durations.append(duration)
         
+        # Build a dictionary mapping symbol to sell marker for easy lookup
+        symbol_sell_markers = {}
+        for idx, symbol in enumerate(symbols):
+            if symbol and idx < len(sell_markers):
+                marker = sell_markers[idx]
+                # Normalize: check if marker contains "X" or "x"
+                has_marker = marker and ('X' in str(marker).upper())
+                symbol_sell_markers[symbol] = has_marker
+            else:
+                symbol_sell_markers[symbol] = False
+        
         return {
             'accounts': accounts,
             'symbols': order_symbols,
@@ -350,7 +371,8 @@ class ExcelMatrixReader:
             'stop_prices': stop_prices,
             'durations': durations,
             'current_prices': prices,
-            'brokers': brokers  # Include broker information
+            'brokers': brokers,  # Include broker information
+            'sell_markers': symbol_sell_markers  # Map of symbol -> has_sell_marker (bool)
         }
     
     def _is_error_value(self, value: Any) -> bool:

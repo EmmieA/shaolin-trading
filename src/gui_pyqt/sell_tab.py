@@ -217,13 +217,16 @@ class SellTab(QWidget):
     
     def load_from_excel(self):
         """
-        Load SELL orders from Excel.
+        Load SELL orders from Excel with ORO-based position logic.
         
-        Reads from the TradingInterface sheet (same as BUY tab) but filters to only
-        show symbols with "X" in the SELL marker column (Config.CELL_SELL_MARKER).
-        
-        TODO: Add logic to filter by SELL marker column (Config.CELL_SELL_MARKER)
-        TODO: Add Schwab API calls to get current positions for quantity validation
+        Workflow:
+        1. Read from TradingInterface sheet
+        2. Filter to symbols with "X" in SELL marker column
+        3. For each symbol:
+           - Compare ORO Excel quantity to ORO Schwab position
+           - If ORO Excel == ORO Schwab: SELL ALL (get positions from Schwab)
+           - If ORO Excel < ORO Schwab: SELL PARTIAL (use Excel quantities)
+           - If ORO Excel > ORO Schwab: ERROR (stop everything)
         """
         try:
             self.status_label.setText("Loading SELL orders from Excel...")
@@ -236,6 +239,7 @@ class SellTab(QWidget):
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_SELL
             
+            self.status_label.setText("Reading Excel data...")
             excel_data = reader.read_order_data(
                 sheet_name=sheet_name,
                 action="SELL",
@@ -243,11 +247,39 @@ class SellTab(QWidget):
                 duration=duration
             )
             
-            # Build orders
-            self.all_orders = OrderBuilder.build_orders(excel_data)
+            # Extract sell_markers from excel_data
+            sell_markers = excel_data.get('sell_markers', {})
             
-            # TODO: Filter orders based on column O ("SELL" column with "x" markers)
-            # For now, all non-zero quantity orders are included
+            # Filter to only symbols marked for selling
+            self.status_label.setText("Filtering symbols marked for SELL...")
+            symbols_to_sell = [symbol for symbol, has_marker in sell_markers.items() if has_marker]
+            
+            if not symbols_to_sell:
+                self.info_label.setText("No symbols marked for SELL (no 'X' in SELL column)")
+                self.set_submit_button_enabled(False)
+                self.refresh_btn.setEnabled(False)
+                self.table.setRowCount(0)
+                self.status_label.setText("No symbols to sell")
+                
+                QMessageBox.information(
+                    self,
+                    "No SELL Markers Found",
+                    "No symbols are marked for selling in the Excel sheet.\n\n"
+                    "To sell a symbol:\n"
+                    "• Put 'X' in the SELL column (column O) for that symbol\n"
+                    "• Ensure quantities are set for the accounts\n"
+                    "• Reload this tab"
+                )
+                return
+            
+            logger.info(f"Found {len(symbols_to_sell)} symbols marked for SELL: {', '.join(symbols_to_sell)}")
+            
+            # Apply ORO-based position logic
+            self.status_label.setText("Applying ORO position logic...")
+            excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
+            
+            # Build orders from the (possibly modified) excel_data
+            self.all_orders = OrderBuilder.build_orders(excel_data)
             
             if not self.all_orders:
                 self.info_label.setText("No orders found in Excel")
@@ -328,12 +360,32 @@ class SellTab(QWidget):
             
             logger.info(f"Read {len(excel_data.get('accounts', []))} raw orders from Excel")
             
+            # Extract sell_markers and filter
+            sell_markers = excel_data.get('sell_markers', {})
+            symbols_to_sell = [symbol for symbol, has_marker in sell_markers.items() if has_marker]
+            
+            if not symbols_to_sell:
+                self.status_label.setText("No symbols to sell")
+                self.info_label.setText("No symbols marked for SELL")
+                QMessageBox.information(
+                    self, 
+                    "No SELL Markers", 
+                    "No symbols marked for selling after refresh.\n\n"
+                    "Put 'X' in the SELL column for symbols you want to sell."
+                )
+                self.table.setRowCount(0)
+                self.set_submit_button_enabled(False)
+                self.refresh_btn.setEnabled(False)
+                return
+            
+            # Apply ORO-based position logic
+            self.status_label.setText("Applying ORO position logic...")
+            excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
+            
             # Rebuild orders (this filters out zero quantities)
             self.status_label.setText("Validating orders...")
             logger.info("Building and validating orders...")
             self.all_orders = OrderBuilder.build_orders(excel_data)
-            
-            # TODO: Filter orders based on SELL marker (Config.CELL_SELL_MARKER, e.g., column O with "X")
             
             logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
             
@@ -398,6 +450,136 @@ class SellTab(QWidget):
             self.status_label.setText(f"❌ Refresh failed: {str(e)}")
             QMessageBox.critical(self, "Refresh Failed", f"Failed to refresh from Excel:\n\n{str(e)}")
             logger.error(f"Refresh failed: {e}")
+    
+    def _apply_oro_logic(self, excel_data: dict, symbols_to_sell: list) -> dict:
+        """
+        Apply ORO-based position logic for sell orders.
+        
+        ORO account is the control signal:
+        - ORO Excel == ORO Schwab: Replace ALL account quantities with Schwab positions (SELL ALL)
+        - ORO Excel < ORO Schwab: Keep Excel quantities as-is (SELL PARTIAL)
+        - ORO Excel > ORO Schwab: ERROR - stop everything
+        
+        Args:
+            excel_data: Dictionary from ExcelMatrixReader
+            symbols_to_sell: List of symbols marked with "X" in SELL column
+        
+        Returns:
+            Modified excel_data with quantities updated according to ORO logic
+        
+        Raises:
+            ValueError: If ORO Excel > ORO Schwab (trying to sell more than owned)
+        """
+        # Build a map of existing data by (account, symbol) for easy lookup
+        existing_map = {}
+        for i, account in enumerate(excel_data['accounts']):
+            symbol = excel_data['symbols'][i]
+            key = (account, symbol)
+            existing_map[key] = {
+                'index': i,
+                'quantity': excel_data['quantities'][i],
+                'current_price': excel_data['current_prices'][i],
+                'broker': excel_data['brokers'][i]
+            }
+        
+        # Get unique account names
+        all_accounts = list(set(excel_data['accounts']))
+        
+        # For each symbol marked for selling
+        for symbol in symbols_to_sell:
+            self.status_label.setText(f"Checking {symbol} positions...")
+            logger.info(f"Processing SELL logic for {symbol}")
+            
+            # Get ORO quantity from Excel
+            oro_key = ("ORO", symbol)
+            if oro_key not in existing_map:
+                logger.warning(f"ORO account not found for {symbol} in Excel, skipping")
+                continue
+            
+            oro_excel_qty = existing_map[oro_key]['quantity']
+            logger.info(f"{symbol}: ORO Excel quantity = {oro_excel_qty}")
+            
+            # Get Schwab positions for this symbol across all accounts
+            if not self.schwab_client:
+                logger.warning("No Schwab client available, cannot get positions")
+                QMessageBox.warning(
+                    self,
+                    "No Schwab Connection",
+                    "Cannot retrieve positions from Schwab. Please ensure authentication is complete."
+                )
+                continue
+            
+            try:
+                positions = self.schwab_client.get_positions_for_symbol(symbol, all_accounts)
+            except Exception as e:
+                logger.error(f"Failed to get positions for {symbol}: {e}")
+                QMessageBox.critical(
+                    self,
+                    "Position Retrieval Failed",
+                    f"Failed to get Schwab positions for {symbol}:\n\n{str(e)}\n\n"
+                    "Cannot proceed with SELL orders."
+                )
+                raise
+            
+            oro_schwab_qty = positions.get("ORO", 0)
+            logger.info(f"{symbol}: ORO Schwab position = {oro_schwab_qty}")
+            
+            # Apply ORO logic
+            if oro_excel_qty > oro_schwab_qty:
+                # ERROR: Trying to sell more than owned
+                error_msg = (
+                    f"SELL ORDER ERROR for <b>{symbol}</b>:<br><br>"
+                    f"ORO Excel quantity ({oro_excel_qty}) is GREATER THAN "
+                    f"ORO Schwab position ({oro_schwab_qty}).<br><br>"
+                    f"You cannot sell more shares than you own.<br><br>"
+                    f"Please correct the Excel sheet and try again."
+                )
+                logger.error(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+                QMessageBox.critical(
+                    self,
+                    "Invalid SELL Quantity",
+                    error_msg
+                )
+                raise ValueError(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+            
+            elif oro_excel_qty == oro_schwab_qty:
+                # SELL ALL: Replace quantities with Schwab positions for all accounts
+                logger.info(f"{symbol}: ORO Excel == ORO Schwab ({oro_excel_qty}) → SELL ALL positions")
+                
+                for account in all_accounts:
+                    schwab_qty = positions.get(account, 0)
+                    
+                    if schwab_qty == 0:
+                        # Skip accounts with no position
+                        logger.debug(f"{symbol}/{account}: No Schwab position, skipping")
+                        continue
+                    
+                    key = (account, symbol)
+                    if key in existing_map:
+                        # Update existing order quantity
+                        idx = existing_map[key]['index']
+                        excel_data['quantities'][idx] = schwab_qty
+                        logger.info(f"{symbol}/{account}: Updated quantity to {schwab_qty} (from Schwab)")
+                    else:
+                        # Add new order for this account (it exists in Schwab but not Excel)
+                        excel_data['accounts'].append(account)
+                        excel_data['symbols'].append(symbol)
+                        excel_data['quantities'].append(schwab_qty)
+                        excel_data['actions'].append("SELL")
+                        excel_data['order_types'].append(excel_data['order_types'][0] if excel_data['order_types'] else "MARKET")
+                        excel_data['limit_prices'].append(None)
+                        excel_data['stop_prices'].append(None)
+                        excel_data['durations'].append(excel_data['durations'][0] if excel_data['durations'] else "DAY")
+                        excel_data['current_prices'].append(existing_map[oro_key]['current_price'])
+                        excel_data['brokers'].append("SCHWAB")
+                        logger.info(f"{symbol}/{account}: Added new order with quantity {schwab_qty} (from Schwab)")
+            
+            else:  # oro_excel_qty < oro_schwab_qty
+                # SELL PARTIAL: Keep Excel quantities as-is
+                logger.info(f"{symbol}: ORO Excel ({oro_excel_qty}) < ORO Schwab ({oro_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
+                # No changes needed - keep Excel values
+        
+        return excel_data
     
     def on_quantity_changed(self, item):
         """Recalculate total when a quantity is edited."""

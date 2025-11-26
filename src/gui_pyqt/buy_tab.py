@@ -3,10 +3,9 @@ Buy orders submission tab - load BUY orders from Excel and submit to Schwab.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QTableWidgetItem, QLabel, QMessageBox, QHeaderView, QComboBox, QDialog
+    QLabel, QMessageBox, QHeaderView, QComboBox, QDialog
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
-from PyQt6.QtGui import QColor
 from loguru import logger
 
 from config import Config
@@ -232,6 +231,27 @@ class BuyTab(QWidget):
                 duration=duration
             )
             
+            # Filter out symbols marked for SELL (column O has "X")
+            # This prevents accidentally buying something that's marked for selling
+            sell_markers = excel_data.get('sell_markers', {})
+            if sell_markers:
+                # Get symbols marked for SELL
+                symbols_to_exclude = {symbol for symbol, has_marker in sell_markers.items() if has_marker}
+                
+                if symbols_to_exclude:
+                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL from BUY tab: {', '.join(symbols_to_exclude)}")
+                    
+                    # Filter out orders for symbols marked for SELL
+                    indices_to_keep = [
+                        i for i in range(len(excel_data['accounts']))
+                        if excel_data['symbols'][i] not in symbols_to_exclude
+                    ]
+                    
+                    # Rebuild excel_data without the excluded symbols
+                    for key in excel_data:
+                        if isinstance(excel_data[key], list):
+                            excel_data[key] = [excel_data[key][i] for i in indices_to_keep]
+            
             # Build orders
             self.all_orders = OrderBuilder.build_orders(excel_data)
             
@@ -313,6 +333,25 @@ class BuyTab(QWidget):
             )
             
             logger.info(f"Read {len(excel_data.get('accounts', []))} raw orders from Excel")
+            
+            # Filter out symbols marked for SELL (column O has "X")
+            sell_markers = excel_data.get('sell_markers', {})
+            if sell_markers:
+                symbols_to_exclude = {symbol for symbol, has_marker in sell_markers.items() if has_marker}
+                
+                if symbols_to_exclude:
+                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL: {', '.join(symbols_to_exclude)}")
+                    
+                    # Filter out orders for symbols marked for SELL
+                    indices_to_keep = [
+                        i for i in range(len(excel_data['accounts']))
+                        if excel_data['symbols'][i] not in symbols_to_exclude
+                    ]
+                    
+                    # Rebuild excel_data without the excluded symbols
+                    for key in excel_data:
+                        if isinstance(excel_data[key], list):
+                            excel_data[key] = [excel_data[key][i] for i in indices_to_keep]
             
             # Rebuild orders (this filters out zero quantities)
             self.status_label.setText("Validating orders...")

@@ -28,8 +28,9 @@ A
 
 ### BUY Tab
 - Reads from `TradingInterface` sheet
-- Shows **all symbols** with non-zero quantities
-- **Ignores** the SELL marker column (column O)
+- Shows symbols with non-zero quantities, **excluding** any marked for SELL
+- Silently filters out symbols with "X" in SELL column (column O)
+- Prevents accidentally buying what you're planning to sell
 - Use this tab to submit buy orders
 
 ### SELL Tab
@@ -61,6 +62,7 @@ CELL_SELL_MARKER=O2:O50      # SELL marker column
 ✅ **Easier to manage**: One sheet to maintain instead of two
 ✅ **Shared business logic**: Same quantities used for buy/sell calculations
 ✅ **Simple switching**: Just add/remove "X" to change sell status
+✅ **Cross-protection**: BUY tab excludes symbols marked for SELL (prevents conflicts)
 
 ## Usage Workflow
 
@@ -83,34 +85,116 @@ CELL_SELL_MARKER=O2:O50      # SELL marker column
 - Remove the "X" from column O
 - Symbol will now appear in BUY tab instead of SELL tab
 
-## Future Enhancements
+## ORO-Based Position Logic (IMPLEMENTED ✅)
 
-The SELL tab will be enhanced with:
-1. **Position validation**: API calls to Schwab to verify current holdings
-2. **Quantity logic**: Smart calculation based on:
-   - Current positions from Schwab API
-   - Quantities in the Excel sheet
-   - Business rules for partial vs. full liquidation
-3. **Safety checks**: Prevent selling more than you own
+The SELL tab uses the **ORO account as a control signal** to determine whether to sell ALL positions or only PARTIAL positions.
 
-## Example Scenario
+### The Logic
 
-**Excel Data:**
+**ORO account** = Control/Signal Account (hardcoded, always "ORO")
+
+#### Scenario 1: SELL ALL Positions
 ```
-Symbol | IRA | Joint | Roth | SELL
-AAPL   | 10  | 15    | 20   |     
-MSFT   | 25  | 30    | 0    | X   
-GOOGL  | 5   | 10    | 15   | X   
+IF ORO Excel Quantity == ORO Schwab Position
+THEN Replace ALL account quantities with Schwab positions
 ```
 
-**BUY Tab shows:**
-- AAPL (quantities: IRA=10, Joint=15, Roth=20)
-- MSFT (quantities: IRA=25, Joint=30, Roth=0)
-- GOOGL (quantities: IRA=5, Joint=10, Roth=15)
+**Example:**
+- Excel: ORO=100, IRA=50, Joint=75
+- Schwab: ORO=100, IRA=80, Joint=120
+- **ORO Excel (100) == ORO Schwab (100)** ✓
+- **Action**: Get actual positions from Schwab for ALL accounts
+- **Final SELL Orders**: ORO=100, IRA=80, Joint=120
 
-**SELL Tab shows:**
-- MSFT (quantities: IRA=25, Joint=30, Roth=0) - only this has "X"
-- GOOGL (quantities: IRA=5, Joint=10, Roth=15) - only this has "X"
+#### Scenario 2: SELL PARTIAL Positions
+```
+IF ORO Excel Quantity < ORO Schwab Position
+THEN Keep Excel quantities as-is (no changes)
+```
+
+**Example:**
+- Excel: ORO=50, IRA=25, Joint=30
+- Schwab: ORO=100, IRA=80, Joint=120
+- **ORO Excel (50) < ORO Schwab (100)** ✓
+- **Action**: Use Excel values exactly as written
+- **Final SELL Orders**: ORO=50, IRA=25, Joint=30
+
+#### Scenario 3: ERROR - Invalid SELL
+```
+IF ORO Excel Quantity > ORO Schwab Position
+THEN STOP EVERYTHING (error - can't sell more than you own)
+```
+
+**Example:**
+- Excel: ORO=150, IRA=50, Joint=75
+- Schwab: ORO=100, IRA=80, Joint=120
+- **ORO Excel (150) > ORO Schwab (100)** ❌
+- **Action**: Show error dialog and stop the load process
+- **Message**: "You cannot sell more shares than you own"
+
+### Implementation Details
+
+1. **SELL Marker Filtering**: Only symbols with "X" in column O are processed
+2. **Position Retrieval**: Schwab API called for each marked symbol
+3. **ORO Comparison**: Excel ORO vs Schwab ORO determines the mode
+4. **Quantity Override**: In SELL ALL mode, Schwab positions replace Excel quantities
+5. **Account Skipping**: If an account has 0 position in Schwab, it's skipped
+6. **Error Handling**: Stops immediately if ORO Excel > ORO Schwab
+
+### Edge Cases
+
+- **No ORO in Excel**: Symbol is skipped with warning
+- **Account in Excel but not Schwab**: Ignored (no error)
+- **Account in Schwab but not Excel**: In SELL ALL mode, added to orders
+- **Zero Schwab position**: Account is skipped (no order created)
+
+## Complete Workflow Example
+
+### Excel Setup
+```
+Symbol | ORO | IRA | Joint | Roth | ... | SELL (col O)
+AAPL   | 50  | 10  | 15    | 20   |     |     
+MSFT   | 100 | 25  | 30    | 0    |     | X   
+GOOGL  | 75  | 5   | 10    | 15   |     | X   
+```
+
+### Schwab Actual Positions
+```
+Symbol | ORO | IRA | Joint | Roth
+AAPL   | 50  | 10  | 15    | 20
+MSFT   | 100 | 40  | 60    | 0
+GOOGL  | 150 | 12  | 25    | 30
+```
+
+### SELL Tab Processing
+
+**MSFT Analysis:**
+- Excel ORO = 100
+- Schwab ORO = 100
+- **100 == 100** → SELL ALL mode
+- **Action**: Replace all quantities with Schwab positions
+- **Final Orders**: ORO=100, IRA=40, Joint=60, Roth=0 (skipped)
+
+**GOOGL Analysis:**
+- Excel ORO = 75
+- Schwab ORO = 150
+- **75 < 150** → SELL PARTIAL mode
+- **Action**: Keep Excel quantities
+- **Final Orders**: ORO=75, IRA=5, Joint=10, Roth=15
+
+**AAPL:**
+- No "X" in SELL column → Not processed in SELL tab
+
+### Result in BUY Tab
+
+Only AAPL appears (MSFT and GOOGL are excluded because they have "X"):
+- **AAPL**: ORO=50, IRA=10, Joint=15, Roth=20
+
+### Result in SELL Tab
+
+Only MSFT and GOOGL appear (they have "X"):
+- **MSFT**: ORO=100, IRA=40, Joint=60 (Schwab positions used)
+- **GOOGL**: ORO=75, IRA=5, Joint=10, Roth=15 (Excel values used)
 
 ## Migration Notes
 
