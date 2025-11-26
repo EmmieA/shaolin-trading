@@ -79,7 +79,8 @@ class MainWindow(QMainWindow):
         
         # Add tabs
         self.tabs.addTab(self.buy_tab, "Buy Orders")
-        self.tabs.setTabIcon(0, qta.icon('mdi6.book-open-variant', color='#56CB5A', scale_factor=1.25))
+        # self.tabs.setTabIcon(0, qta.icon('mdi6.book-open-variant', color='#56CB5A', scale_factor=1.25))
+        self.tabs.setTabIcon(0, qta.icon('mdi6.electron-framework', color='#56CB5A', scale_factor=1.25))
         
         self.tabs.addTab(self.sell_tab, "Sell Orders")
         self.tabs.setTabIcon(1, qta.icon('mdi6.run-fast', color='#F42F21', scale_factor=1.25))
