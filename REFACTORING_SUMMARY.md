@@ -3,6 +3,8 @@
 ## Overview
 Successfully refactored the order submission interface into separate tabs for BUY and SELL orders. The original 919-line `orders_tab.py` has been split into modular, maintainable components.
 
+**Architecture Decision**: Both tabs read from a **single Excel sheet** (`TradingInterface`) with a SELL marker column to filter symbols for selling.
+
 ## Changes Made
 
 ### 1. **Created `orders_common.py` (~350 lines)**
@@ -83,15 +85,32 @@ src/gui_pyqt/
 └── components.py          (existing - shared UI components)
 ```
 
+## Configuration Approach
+
+### Single Sheet Design
+- Both BUY and SELL tabs read from the **same Excel sheet** (default: `TradingInterface`)
+- **SELL marker column** (column O by default) contains "X" to flag symbols for selling
+- **BUY tab**: Shows all symbols with quantities (ignores SELL marker)
+- **SELL tab**: Shows only symbols marked with "X" in SELL marker column
+
+### Configuration Variables
+```env
+EXCEL_SHEET_NAME=TradingInterface        # Single sheet name
+EXCEL_SHEET_NAME_BUY=TradingInterface    # Both reference same sheet
+EXCEL_SHEET_NAME_SELL=TradingInterface
+CELL_SELL_MARKER=O2:O50                  # Column marking symbols to sell
+```
+
 ## Next Steps (Future Implementation)
 
 ### SELL Tab Enhancements
-1. **Column O Filtering**: Read Excel column O ("SELL") and only show rows with "x"
-2. **Position Validation**: Use Schwab API to verify:
+1. **✅ Config Setup**: CELL_SELL_MARKER configuration added
+2. **🚧 Column O Filtering**: Read CELL_SELL_MARKER and filter symbols with "X"
+3. **🚧 Position Validation**: Use Schwab API to verify:
    - Current holdings for each account
    - Can't sell more than owned
    - Display current position quantities
-3. **Quantity Logic**: Populate quantities based on positions rather than manual entry
+4. **🚧 Quantity Logic**: Use quantities from Excel in sell business logic
 
 ### Both Tabs
 - Consider extracting even more shared code if patterns emerge

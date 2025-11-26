@@ -60,9 +60,10 @@ class Config:
     
     # Excel Configuration
     EXCEL_FILE_PATH = os.getenv("EXCEL_FILE_PATH", "")
-    EXCEL_SHEET_NAME = os.getenv("EXCEL_SHEET_NAME", "Orders")
-    EXCEL_SHEET_NAME_BUY = os.getenv("EXCEL_SHEET_NAME_BUY", "BuyOrders")
-    EXCEL_SHEET_NAME_SELL = os.getenv("EXCEL_SHEET_NAME_SELL", "SellOrders")
+    EXCEL_SHEET_NAME = os.getenv("EXCEL_SHEET_NAME", "TradingInterface")
+    # Both BUY and SELL use the same sheet by default
+    EXCEL_SHEET_NAME_BUY = os.getenv("EXCEL_SHEET_NAME_BUY", os.getenv("EXCEL_SHEET_NAME", "TradingInterface"))
+    EXCEL_SHEET_NAME_SELL = os.getenv("EXCEL_SHEET_NAME_SELL", os.getenv("EXCEL_SHEET_NAME", "TradingInterface"))
     
    
     # Default order type when not specified in Excel
@@ -77,6 +78,7 @@ class Config:
     CELL_SYMBOLS = os.getenv("CELL_SYMBOLS", "")
     CELL_QUANTITIES = os.getenv("CELL_QUANTITIES", "")
     CELL_CURRENT_PRICE = os.getenv("CELL_CURRENT_PRICE", "")  # Optional: from RTD
+    CELL_SELL_MARKER = os.getenv("CELL_SELL_MARKER", "")  # Optional: column marking symbols to sell (e.g., "O2:O50")
     
     # Logging
     LOG_DIR = Path(os.getenv("LOG_DIR", "logs"))

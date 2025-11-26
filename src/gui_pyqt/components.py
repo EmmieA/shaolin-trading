@@ -535,7 +535,7 @@ class StyledConfirmationDialog(QDialog):
             pass
     """
     
-    def __init__(self, parent=None, message="", is_paper_trading=True):
+    def __init__(self, parent=None, message="", submit_text="Submit", is_paper_trading=True):
         super().__init__(parent)
         
         self.setWindowTitle("CONFIRM SUBMISSION")
@@ -555,7 +555,7 @@ class StyledConfirmationDialog(QDialog):
             QDialog {{
                 border: 3px solid {border_color};
             }}
-            QPushButton#yesButton {{
+            QPushButton#submitButton {{
                 background-color: {button_color};
                 color: white;
                 padding: 6px 16px;
@@ -563,17 +563,17 @@ class StyledConfirmationDialog(QDialog):
                 border-radius: 8px;
                 font-weight: bold;
             }}
-            QPushButton#yesButton:hover {{
+            QPushButton#submitButton:hover {{
                 background-color: {button_hover};
             }}
-            QPushButton#noButton {{
+            QPushButton#cancelButton {{
                 background-color: #666666;
                 color: white;
                 padding: 6px 16px;
                 border: none;
                 border-radius: 8px;
             }}
-            QPushButton#noButton:hover {{
+            QPushButton#cancelButton:hover {{
                 background-color: #777777;
             }}
         """)
@@ -594,12 +594,15 @@ class StyledConfirmationDialog(QDialog):
         button_layout.addStretch()
         
         cancel_button = QPushButton("Cancel")
-        cancel_button.setObjectName("noButton")
+        cancel_button.setObjectName("cancelButton")
         cancel_button.clicked.connect(self.reject)
         button_layout.addWidget(cancel_button)
         
-        submit_button = QPushButton("Submit")
-        submit_button.setObjectName("yesButton")
+        submit_button = QPushButton(submit_text)
+        submit_button.setIcon(qta.icon('mdi6.send', color='white'))
+        submit_button.setIconSize(QSize(28, 28))
+
+        submit_button.setObjectName("submitButton")
         submit_button.clicked.connect(self.accept)
         submit_button.setDefault(False)  # Don't make it default (safety)
         button_layout.addWidget(submit_button)

@@ -66,8 +66,6 @@ class BuyTab(QWidget):
         self.load_buy_btn.clicked.connect(self.load_from_excel)
         button_layout.addWidget(self.load_buy_btn)
         
-        # Spacing between chips
-        button_layout.addSpacing(24)
         
         # Refresh chip
         self.refresh_btn = ChipButton(
@@ -210,7 +208,12 @@ class BuyTab(QWidget):
             self.submit_btn.setIcon(qta.icon('mdi6.send', color='gray'))
     
     def load_from_excel(self):
-        """Load BUY orders from Excel."""
+        """
+        Load BUY orders from Excel.
+        
+        Reads from the TradingInterface sheet and shows all symbols with non-zero quantities.
+        Ignores the SELL marker column (column O).
+        """
         try:
             self.status_label.setText("Loading BUY orders from Excel...")
             
@@ -218,7 +221,7 @@ class BuyTab(QWidget):
             order_type = self.order_type_combo.currentText()
             duration = self.duration_combo.currentText()
             
-            # Read from Excel
+            # Read from Excel (same sheet used for BUY and SELL)
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_BUY
             
@@ -295,6 +298,7 @@ class BuyTab(QWidget):
             duration = self.duration_combo.currentText()
             
             # Re-read from Excel (create fresh reader each time)
+            # Note: Both BUY and SELL use the same TradingInterface sheet
             self.status_label.setText("Reading Excel file...")
             logger.info("Creating Excel reader...")
             reader = ExcelMatrixReader()
@@ -476,6 +480,7 @@ class BuyTab(QWidget):
         dialog = StyledConfirmationDialog(
             parent=self,
             message=message,
+            submit_text="Send It!",
             is_paper_trading=Config.PAPER_TRADING
         )
         

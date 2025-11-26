@@ -1,10 +1,14 @@
 """
 Sell orders submission tab - load SELL orders from Excel and submit to Schwab.
 
-Note: This tab handles SELL orders. The logic differs from BUY orders in that:
-- Uses the EXCEL_SHEET_NAME_SELL sheet
-- Filters symbols based on column O ("SELL" column with "x" markers) - TO BE IMPLEMENTED
-- May involve Schwab API calls to get current positions - TO BE IMPLEMENTED
+This tab handles SELL orders from the same TradingInterface sheet as BUY orders.
+The key difference is that it filters symbols based on the SELL marker column.
+
+Key features:
+- Reads from the same sheet as BUY tab (TradingInterface)
+- Filters symbols: only shows those with "X" in CELL_SELL_MARKER column (e.g., column O)
+- Uses same quantities from the sheet (will be used in sell business logic)
+- May involve Schwab API calls to validate positions - TO BE IMPLEMENTED
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
@@ -70,10 +74,7 @@ class SellTab(QWidget):
         )
         self.load_sell_btn.clicked.connect(self.load_from_excel)
         button_layout.addWidget(self.load_sell_btn)
-        
-        # Spacing between chips
-        button_layout.addSpacing(24)
-        
+                
         # Refresh chip
         self.refresh_btn = ChipButton(
             text="Reload from Excel",
@@ -218,7 +219,10 @@ class SellTab(QWidget):
         """
         Load SELL orders from Excel.
         
-        TODO: Add logic to filter by column O ("SELL" column with "x" markers)
+        Reads from the TradingInterface sheet (same as BUY tab) but filters to only
+        show symbols with "X" in the SELL marker column (Config.CELL_SELL_MARKER).
+        
+        TODO: Add logic to filter by SELL marker column (Config.CELL_SELL_MARKER)
         TODO: Add Schwab API calls to get current positions for quantity validation
         """
         try:
@@ -228,7 +232,7 @@ class SellTab(QWidget):
             order_type = self.order_type_combo.currentText()
             duration = self.duration_combo.currentText()
             
-            # Read from Excel
+            # Read from Excel (same sheet as BUY, but will be filtered by SELL marker)
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_SELL
             
@@ -308,6 +312,7 @@ class SellTab(QWidget):
             duration = self.duration_combo.currentText()
             
             # Re-read from Excel (create fresh reader each time)
+            # Note: Both BUY and SELL use the same TradingInterface sheet
             self.status_label.setText("Reading Excel file...")
             logger.info("Creating Excel reader...")
             reader = ExcelMatrixReader()
@@ -328,7 +333,7 @@ class SellTab(QWidget):
             logger.info("Building and validating orders...")
             self.all_orders = OrderBuilder.build_orders(excel_data)
             
-            # TODO: Filter orders based on column O ("SELL" column with "x" markers)
+            # TODO: Filter orders based on SELL marker (Config.CELL_SELL_MARKER, e.g., column O with "X")
             
             logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
             

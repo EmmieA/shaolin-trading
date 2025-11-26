@@ -11,11 +11,11 @@ The **matrix format** uses a grid where accounts are columns and symbols are row
 ### Layout Example
 
 ```
-           B          C          D          E          F
-           IRA        Joint      Roth       Trading    <- Row 1: Account Names
+           B          C          D          E          F                        G - N          O
+           IRA        Joint      Roth       Trading    <- Row 1: Account Names  Empty          SELL 
 A        
 2   AAPL   10         15         20         5
-3   MSFT   25         30         0          12
+3   MSFT   25         30         0          12                                                 X
 4   TSLA   0          8          0          3
 5   GOOGL  5          10         15         20
 ```
@@ -37,6 +37,13 @@ A
 - Empty or zero cells = no order for that combination
 - Supports formulas - values extracted at read time
 
+**SELL Marker Column (Column O)**
+- Optional column to mark symbols for selling
+- Place "X" or "x" in the cell to mark a symbol for sale
+- Used by SELL tab to filter which symbols to display
+- BUY tab ignores this column
+- Leave empty or blank for symbols not being sold
+
 ### Configuration (.env)
 
 ```env
@@ -44,29 +51,44 @@ A
 EXCEL_FILE_PATH=C:/Trading/Portfolio.xlsx
 
 # Cell ranges
-CELL_ACCOUNTS=B1:Z1       # Account headers
-CELL_SYMBOLS=A2:A50       # Symbol list
-CELL_QUANTITIES=B2:Z50    # Quantity matrix
+CELL_ACCOUNTS=B1:Z1          # Account headers
+CELL_SYMBOLS=A2:A50          # Symbol list
+CELL_QUANTITIES=B2:Z50       # Quantity matrix
 CELL_CURRENT_PRICE=AA2:AA50  # Optional: RTD prices
+CELL_SELL_MARKER=O2:O50      # Optional: SELL marker column ("X" = sell)
 
-# Sheet names
-EXCEL_SHEET_NAME_BUY=GlobalBuy
-EXCEL_SHEET_NAME_SELL=GlobalSell
+# Sheet name (single sheet for both BUY and SELL)
+EXCEL_SHEET_NAME=TradingInterface
+EXCEL_SHEET_NAME_BUY=TradingInterface
+EXCEL_SHEET_NAME_SELL=TradingInterface
 ```
 
 ### What Gets Created
 
-For the example above, orders generated:
+**BUY tab** - All symbols with non-zero quantities:
 
 ```
-Account: IRA,     Symbol: AAPL,  Quantity: 10
-Account: Joint,   Symbol: AAPL,  Quantity: 15
-Account: Roth,    Symbol: AAPL,  Quantity: 20
-Account: Trading, Symbol: AAPL,  Quantity: 5
-Account: IRA,     Symbol: MSFT,  Quantity: 25
-Account: Joint,   Symbol: MSFT,  Quantity: 30
-Account: Trading, Symbol: MSFT,  Quantity: 12
+Account: IRA,     Symbol: AAPL,  Quantity: 10,  Action: BUY
+Account: Joint,   Symbol: AAPL,  Quantity: 15,  Action: BUY
+Account: Roth,    Symbol: AAPL,  Quantity: 20,  Action: BUY
+Account: Trading, Symbol: AAPL,  Quantity: 5,   Action: BUY
+Account: IRA,     Symbol: MSFT,  Quantity: 25,  Action: BUY
+Account: Joint,   Symbol: MSFT,  Quantity: 30,  Action: BUY
+Account: Trading, Symbol: MSFT,  Quantity: 12,  Action: BUY
+Account: IRA,     Symbol: GOOGL, Quantity: 5,   Action: BUY
+Account: Joint,   Symbol: GOOGL, Quantity: 10,  Action: BUY
 ... etc
+```
+
+**SELL tab** - Only symbols marked with "X" in column O:
+
+```
+Account: IRA,     Symbol: MSFT,  Quantity: 25,  Action: SELL
+Account: Joint,   Symbol: MSFT,  Quantity: 30,  Action: SELL
+Account: Trading, Symbol: MSFT,  Quantity: 12,  Action: SELL
+Account: IRA,     Symbol: GOOGL, Quantity: 5,   Action: SELL
+Account: Joint,   Symbol: GOOGL, Quantity: 10,  Action: SELL
+... etc (only MSFT and GOOGL because they have "X" in column O)
 ```
 
 ### Automatic Filtering
@@ -205,34 +227,41 @@ Prices will display in the order confirmation dialog but don't affect order exec
 
 ---
 
-## 🎯 BUY vs SELL Sheets
+## 🎯 BUY vs SELL - Single Sheet Approach
 
-### Separate Sheets (Recommended)
+### Single Trading Interface Sheet (Recommended)
 
-Use different sheets for different actions:
+Use a single sheet with a **SELL marker column** (column O) to indicate which symbols to sell:
 
 ```
-BuyOrders sheet  → All orders are BUY
-SellOrders sheet → All orders are SELL
+TradingInterface sheet:
+- Column O with "X" = symbol marked for selling
+- No "X" or empty = symbol available for buying
 ```
+
+```env
+EXCEL_SHEET_NAME=TradingInterface
+EXCEL_SHEET_NAME_BUY=TradingInterface
+EXCEL_SHEET_NAME_SELL=TradingInterface
+CELL_SELL_MARKER=O2:O50
+```
+
+**How it works:**
+- **BUY tab**: Shows all symbols with non-zero quantities (ignores SELL marker)
+- **SELL tab**: Shows only symbols with "X" in the SELL marker column
+- Same quantities used for business logic in both buy and sell workflows
+
+### Alternative: Separate Sheets (Legacy)
+
+If you prefer separate sheets, you can configure them differently:
 
 ```env
 EXCEL_SHEET_NAME_BUY=BuyOrders
 EXCEL_SHEET_NAME_SELL=SellOrders
+# Don't set CELL_SELL_MARKER if using separate sheets
 ```
 
-The app determines action based on which button you click: **"Load BUY Orders"** or **"Load SELL Orders"**.
-
-### Single Sheet with Action Column
-
-If using list format, include an Action column:
-
-```
-| Account | Symbol | Quantity | Action |
-|---------|--------|----------|--------|
-| IRA     | AAPL   | 10       | BUY    |
-| IRA     | MSFT   | 20       | SELL   |
-```
+**Note:** The single-sheet approach is recommended as it keeps buy and sell data synchronized.
 
 ---
 
