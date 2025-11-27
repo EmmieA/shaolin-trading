@@ -501,13 +501,27 @@ class SellTab(QWidget):
             
             # Get Schwab positions for this symbol across all accounts
             if not self.schwab_client:
-                logger.warning("No Schwab client available, cannot get positions")
-                QMessageBox.warning(
+                logger.error("No Schwab client available, cannot get positions")
+                QMessageBox.critical(
                     self,
                     "No Schwab Connection",
-                    "Cannot retrieve positions from Schwab. Please ensure authentication is complete."
+                    "Schwab client not available. Please restart the application or re-authenticate in Settings."
                 )
-                continue
+                raise Exception("Schwab client not available")
+            
+            # Check if client is actually initialized (has client property)
+            if not hasattr(self.schwab_client, 'client') or not self.schwab_client.client:
+                logger.error("Schwab client exists but not authenticated (client.client is None)")
+                QMessageBox.critical(
+                    self,
+                    "Authentication Required",
+                    "Schwab client is not authenticated.\n\n"
+                    "This can happen if:\n"
+                    "• The app started with an expired token\n"
+                    "• Token refresh failed during startup\n\n"
+                    "Please go to Settings tab and re-authenticate with Schwab."
+                )
+                raise Exception("Schwab client not authenticated")
             
             try:
                 positions = self.schwab_client.get_positions_for_symbol(symbol, all_accounts)

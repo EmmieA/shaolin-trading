@@ -117,16 +117,33 @@ class SchwabClient:
                     )
                     logger.info("Schwab API authentication successful (from token file)")
                     logger.info("Access token auto-refresh enabled (30-minute access tokens will refresh automatically)")
+                    
+                    # CRITICAL: Make a test API call to ensure token is valid
+                    # If the access token is expired, this will fail and trigger manual refresh
+                    logger.info("Validating token with test API call...")
+                    try:
+                        # Get user preferences as a lightweight test call
+                        test_response = self.client.get_user_preference()
+                        if test_response.status_code != 200:
+                            raise Exception(f"Token validation failed: HTTP {test_response.status_code}")
+                        logger.info("✓ Token validated successfully")
+                    except Exception as validation_error:
+                        # Token is expired - need to refresh
+                        logger.warning(f"Token validation failed: {validation_error}")
+                        raise  # This will trigger the manual refresh in the except block below
+                    
                     return True
                 except Exception as token_error:
                     # Token load failed - this often means the access token is expired
                     # Try to refresh the token manually before giving up
                     logger.warning(f"Token file load failed: {token_error}")
+                    logger.warning(f"Token error type: {type(token_error).__name__}")
                     logger.info("Attempting to refresh token manually...")
                     
                     try:
                         # Manually refresh the token
                         self._manual_token_refresh()
+                        logger.info("Token file updated - attempting to load client...")
                         
                         # Now try loading the client again with the refreshed token
                         self.client = auth.client_from_token_file(
@@ -136,11 +153,14 @@ class SchwabClient:
                             asyncio=False
                         )
                         logger.info("✓ Token refreshed successfully - authentication complete")
+                        logger.info(f"Client initialized: {self.client is not None}")
                         return True
                     except Exception as refresh_error:
                         # Refresh failed - token is truly expired (7 days)
                         logger.error(f"Token refresh failed: {refresh_error}")
+                        logger.error(f"Refresh error type: {type(refresh_error).__name__}")
                         logger.warning("Refresh token expired - please re-authenticate via Settings tab")
+                        logger.warning(f"self.client state: {self.client is not None if hasattr(self, 'client') else 'Not set'}")
                         self.client = None
                         return False
             else:
@@ -155,6 +175,40 @@ class SchwabClient:
             logger.error("Make sure SCHWAB_API_KEY and SCHWAB_API_SECRET are set correctly")
             self.client = None
             return False
+    
+    def diagnose_auth_state(self) -> Dict[str, Any]:
+        """
+        Diagnose current authentication state for debugging.
+        
+        Returns:
+            Dictionary with diagnostic information
+        """
+        diag = {
+            'client_exists': self.client is not None,
+            'token_file_exists': self.token_path.exists(),
+            'paper_trading': self.paper_trading
+        }
+        
+        if self.token_path.exists():
+            try:
+                import json
+                import time
+                with open(self.token_path, 'r') as f:
+                    token_data = json.load(f)
+                
+                creation_time = token_data.get('creation_timestamp', 0)
+                token_age_minutes = (time.time() - creation_time) / 60
+                
+                diag['token_age_minutes'] = token_age_minutes
+                diag['has_access_token'] = 'access_token' in token_data.get('token', {})
+                diag['has_refresh_token'] = 'refresh_token' in token_data.get('token', {})
+                diag['expires_in'] = token_data.get('token', {}).get('expires_in', 'unknown')
+                
+            except Exception as e:
+                diag['token_read_error'] = str(e)
+        
+        logger.info(f"Auth diagnostic: {diag}")
+        return diag
     
     def get_token_expiry(self) -> Optional[str]:
         """
@@ -408,7 +462,16 @@ class SchwabClient:
                 timeout=10
             )
             
+            logger.info(f"Schwab token refresh response: HTTP {response.status_code}")
+            
             if response.status_code != 200:
+                logger.error(f"Manual token refresh FAILED with status: {response.status_code}")
+                logger.error(f"Schwab response body: {response.text}")
+                try:
+                    error_details = response.json()
+                    logger.error(f"Schwab error JSON: {error_details}")
+                except:
+                    pass
                 raise Exception(f"Token refresh failed: {response.status_code} - {response.text}")
             
             new_token = response.json()
@@ -436,7 +499,12 @@ class SchwabClient:
         Check token age and refresh if expired.
         CRITICAL: Preserves refresh_token when Schwab doesn't return a new one.
         """
-        if not self.client or not self.token_path.exists():
+        if not self.client:
+            logger.warning("Cannot refresh token - client is None")
+            return
+        
+        if not self.token_path.exists():
+            logger.warning(f"Cannot refresh token - token file not found: {self.token_path}")
             return
         
         try:
@@ -453,12 +521,15 @@ class SchwabClient:
             token_age = time.time() - creation_time
             expires_in = token_data.get('token', {}).get('expires_in', 1800)
             
+            # Log current token state
+            logger.debug(f"Token age check: {token_age/60:.1f} min old, expires_in={expires_in}s, threshold={(expires_in-300)/60:.1f}min")
+            
             # Refresh if token is within 5 minutes of expiry
             if token_age < (expires_in - 300):
-                logger.debug(f"Token is fresh ({token_age/60:.1f} min old)")
+                logger.debug(f"Token is fresh ({token_age/60:.1f} min old, expires in {(expires_in - token_age)/60:.1f} min)")
                 return
             
-            logger.info(f"Token is {token_age/60:.1f} min old - refreshing...")
+            logger.info(f"Token needs refresh: {token_age/60:.1f} min old (threshold: {(expires_in-300)/60:.1f} min)")
             
             # Get refresh token
             refresh_token = token_data.get('token', {}).get('refresh_token')
@@ -482,8 +553,14 @@ class SchwabClient:
             )
             
             if response.status_code != 200:
-                logger.error(f"Token refresh failed: {response.status_code}")
-                raise Schwab401Error("Failed to refresh token - please re-authenticate")
+                logger.error(f"Token refresh failed with status: {response.status_code}")
+                logger.error(f"Schwab response: {response.text}")
+                try:
+                    error_json = response.json()
+                    logger.error(f"Schwab error details: {error_json}")
+                except:
+                    pass
+                raise Schwab401Error(f"Failed to refresh token (HTTP {response.status_code}) - please re-authenticate")
             
             new_token = response.json()
             
@@ -532,8 +609,8 @@ class SchwabClient:
         if self.paper_trading:
             return self._simulate_orders(orders)
         
-        # Refresh token if needed before submitting orders
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
+        # No manual refresh needed - the library refreshes on 401 errors automatically
         
         try:
             results = []
@@ -834,7 +911,7 @@ class SchwabClient:
         if self.paper_trading:
             return {'account_hash': account_hash, 'status': 'SIMULATED'}
         
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         try:
             response = self.client.get_account(
@@ -869,7 +946,7 @@ class SchwabClient:
                 'status': 'SIMULATED'
             }
         
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         try:
             response = self.client.get_quote(symbol)
@@ -905,7 +982,12 @@ class SchwabClient:
                 positions[account_name] = 0
             return positions
         
-        self._refresh_token_if_needed()
+        # Check if client is initialized
+        if not self.client:
+            logger.error("Schwab client not initialized - cannot get positions")
+            raise Exception("Schwab client not initialized. Please restart the application.")
+        
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         for account_name in account_names:
             account_hash = get_account_hash(account_name)
@@ -917,11 +999,14 @@ class SchwabClient:
             
             try:
                 # Get account info with positions
+                # NOTE: schwab-py (asyncio=False) automatically handles 401s and token refresh
                 response = self.client.get_account(
                     account_hash=account_hash,
                     fields=self.client.Account.Fields.POSITIONS
                 )
                 
+                # If we got here, schwab-py successfully handled any token refresh needed
+                # Just check for success and parse the response
                 if response.status_code == 200:
                     account_data = response.json()
                     
@@ -943,18 +1028,15 @@ class SchwabClient:
                     
                     positions[account_name] = quantity
                     logger.debug(f"{account_name}: {symbol} = {quantity} shares")
-                    
-                elif response.status_code == 401:
-                    logger.error("401 Unauthorized - token may be expired")
-                    raise Schwab401Error("Schwab API returned 401 Unauthorized. Please re-authenticate.")
                 else:
-                    logger.error(f"Failed to get positions for {account_name}: Status {response.status_code}")
+                    # Log non-200 responses (401s should be auto-handled by schwab-py)
+                    logger.warning(f"Unexpected status {response.status_code} for {account_name}")
+                    logger.warning(f"Response: {response.text if hasattr(response, 'text') else 'No response text'}")
                     positions[account_name] = 0
                     
-            except Schwab401Error:
-                raise  # Re-raise 401 errors
             except Exception as e:
                 logger.error(f"Error getting positions for {account_name}/{symbol}: {e}")
+                logger.error(f"Exception type: {type(e).__name__}")
                 positions[account_name] = 0
         
         return positions
@@ -973,7 +1055,7 @@ class SchwabClient:
             logger.info(f"Skipping account validation (paper trading): {account_names}")
             return True
         
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         try:
             # Get all account hashes
@@ -1016,7 +1098,7 @@ class SchwabClient:
             logger.warning(f"PAPER TRADING: Would cancel order {order_id} in account {account_name}")
             return True
         
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         try:
             account_hash = get_account_hash(account_name)
@@ -1087,7 +1169,7 @@ class SchwabClient:
                 'remainingQuantity': 0
             }
         
-        self._refresh_token_if_needed()
+        # NOTE: Token refresh is handled automatically by schwab-py (asyncio=False)
         
         try:
             account_hash = get_account_hash(account_name)
