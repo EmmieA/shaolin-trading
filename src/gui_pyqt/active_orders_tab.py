@@ -473,6 +473,111 @@ class ActiveOrdersTab(QWidget):
         
         return sorted(order_groups.items(), key=sort_key)
     
+    def _apply_oro_logic_for_symbol(self, excel_data: dict, symbol: str) -> dict:
+        """
+        Apply ORO-based position logic for a single SELL symbol.
+        
+        This implements the same logic as SellTab._apply_oro_logic but for a single symbol.
+        Used during Cancel & Replace to ensure quantities match the original logic.
+        
+        ORO Logic:
+        - ORO Excel == ORO Schwab: SELL ALL (use Schwab positions for all accounts)
+        - ORO Excel < ORO Schwab: SELL PARTIAL (use Excel quantities)
+        - ORO Excel > ORO Schwab: ERROR (cannot sell more than owned)
+        """
+        # Build a map of existing data by (account, symbol)
+        existing_map = {}
+        for i, account in enumerate(excel_data['accounts']):
+            sym = excel_data['symbols'][i]
+            if sym == symbol:
+                key = (account, sym)
+                existing_map[key] = {
+                    'index': i,
+                    'quantity': excel_data['quantities'][i],
+                    'current_price': excel_data['current_prices'][i],
+                    'broker': excel_data['brokers'][i]
+                }
+        
+        # Get unique account names from this symbol's data
+        all_accounts = list(set(acc for acc, sym in existing_map.keys()))
+        
+        # Get ORO quantity from Excel
+        oro_key = ("ORO", symbol)
+        if oro_key not in existing_map:
+            logger.warning(f"ORO account not found for {symbol} in Excel, skipping ORO logic")
+            return excel_data
+        
+        oro_excel_qty = existing_map[oro_key]['quantity']
+        logger.info(f"{symbol}: ORO Excel quantity = {oro_excel_qty}")
+        
+        # Get Schwab positions for this symbol
+        try:
+            positions = self.schwab_client.get_positions_for_symbol(symbol, all_accounts)
+        except Exception as e:
+            logger.error(f"Failed to get positions for {symbol}: {e}")
+            QMessageBox.critical(
+                self,
+                "Position Retrieval Failed",
+                f"Failed to get Schwab positions for {symbol}:\n\n{str(e)}\n\n"
+                "Cannot proceed with SELL order replacement."
+            )
+            raise
+        
+        oro_schwab_qty = positions.get("ORO", 0)
+        logger.info(f"{symbol}: ORO Schwab position = {oro_schwab_qty}")
+        
+        # Apply ORO logic
+        if oro_excel_qty > oro_schwab_qty:
+            # ERROR: Trying to sell more than owned
+            error_msg = (
+                f"SELL ORDER ERROR for {symbol}:\n\n"
+                f"ORO Excel quantity ({oro_excel_qty}) is GREATER THAN "
+                f"ORO Schwab position ({oro_schwab_qty}).\n\n"
+                f"You cannot sell more shares than you own.\n\n"
+                f"Please correct the Excel sheet and try again."
+            )
+            logger.error(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+            QMessageBox.critical(self, "Invalid SELL Quantity", error_msg)
+            raise ValueError(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+        
+        elif oro_excel_qty == oro_schwab_qty:
+            # SELL ALL: Replace quantities with Schwab positions for all accounts
+            logger.info(f"{symbol}: ORO Excel == ORO Schwab ({oro_excel_qty}) → SELL ALL positions")
+            
+            for account in all_accounts:
+                schwab_qty = positions.get(account, 0)
+                
+                if schwab_qty == 0:
+                    logger.debug(f"{symbol}/{account}: No Schwab position, skipping")
+                    continue
+                
+                key = (account, symbol)
+                if key in existing_map:
+                    # Update existing order quantity
+                    idx = existing_map[key]['index']
+                    excel_data['quantities'][idx] = schwab_qty
+                    logger.info(f"{symbol}/{account}: Updated quantity to {schwab_qty} (from Schwab)")
+                else:
+                    # Add new order for this account (exists in Schwab but not Excel)
+                    excel_data['accounts'].append(account)
+                    excel_data['symbols'].append(symbol)
+                    excel_data['quantities'].append(schwab_qty)
+                    excel_data['actions'].append("SELL")
+                    excel_data['order_types'].append(excel_data['order_types'][0] if excel_data['order_types'] else "MARKET")
+                    excel_data['limit_prices'].append(None)
+                    excel_data['stop_prices'].append(None)
+                    excel_data['durations'].append(excel_data['durations'][0] if excel_data['durations'] else "DAY")
+                    excel_data['current_prices'].append(existing_map[oro_key]['current_price'])
+                    excel_data['brokers'].append("SCHWAB")
+                    logger.info(f"{symbol}/{account}: Added new order with quantity {schwab_qty} (from Schwab)")
+        
+        else:  # oro_excel_qty < oro_schwab_qty
+            # SELL PARTIAL: Keep Excel quantities as-is
+            logger.info(f"{symbol}: ORO Excel ({oro_excel_qty}) < ORO Schwab ({oro_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
+            # No changes needed
+        
+        return excel_data
+    
     def _sort_orders_by_account(self, orders):
         """
         Sort orders by account name according to Excel column order.
@@ -715,11 +820,47 @@ class ActiveOrdersTab(QWidget):
                 duration=duration
             )
             
+            # For SELL orders, apply ORO position logic (same as sell_tab does)
+            if action == "SELL":
+                # Filter to only symbols marked for SELL
+                sell_markers = excel_data.get('sell_markers', {})
+                symbols_to_sell = [sym for sym, has_marker in sell_markers.items() if has_marker]
+                
+                if symbol not in symbols_to_sell:
+                    QMessageBox.warning(
+                        self,
+                        "Symbol Not Marked for SELL",
+                        f"{symbol} is not marked for selling in Excel (no 'X' in SELL column).\n\n"
+                        f"Cannot create replacement SELL orders."
+                    )
+                    return
+                
+                # Apply ORO logic to get correct quantities (may fetch from Schwab)
+                logger.info(f"Applying ORO position logic for {symbol}...")
+                excel_data = self._apply_oro_logic_for_symbol(excel_data, symbol)
+                
+                # Filter excel_data to only include this symbol
+                filtered_indices = [i for i, sym in enumerate(excel_data['symbols']) if sym == symbol]
+                filtered_excel_data = {
+                    'accounts': [excel_data['accounts'][i] for i in filtered_indices],
+                    'symbols': [excel_data['symbols'][i] for i in filtered_indices],
+                    'quantities': [excel_data['quantities'][i] for i in filtered_indices],
+                    'actions': [excel_data['actions'][i] for i in filtered_indices],
+                    'order_types': [excel_data['order_types'][i] for i in filtered_indices],
+                    'durations': [excel_data['durations'][i] for i in filtered_indices],
+                    'limit_prices': [excel_data['limit_prices'][i] for i in filtered_indices],
+                    'stop_prices': [excel_data['stop_prices'][i] for i in filtered_indices],
+                    'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
+                    'brokers': [excel_data['brokers'][i] for i in filtered_indices],
+                    'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k == symbol}
+                }
+                excel_data = filtered_excel_data
+            
             # Build new orders
             new_orders = OrderBuilder.build_orders(excel_data)
             
-            # Filter to only this symbol
-            symbol_new_orders = [o for o in new_orders if o.symbol == symbol]
+            # Filter to only this symbol (already filtered for SELL above)
+            symbol_new_orders = [o for o in new_orders if o.symbol == symbol] if action != "SELL" else new_orders
             
             if not symbol_new_orders:
                 QMessageBox.warning(

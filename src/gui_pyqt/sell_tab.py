@@ -278,8 +278,30 @@ class SellTab(QWidget):
             self.status_label.setText("Applying ORO position logic...")
             excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
             
-            # Build orders from the (possibly modified) excel_data
-            self.all_orders = OrderBuilder.build_orders(excel_data)
+            # Filter excel_data to ONLY include symbols marked for selling
+            # (excel_data contains ALL symbols from spreadsheet, we need to filter it)
+            filtered_indices = []
+            for i, symbol in enumerate(excel_data['symbols']):
+                if symbol in symbols_to_sell:
+                    filtered_indices.append(i)
+            
+            # Create filtered excel_data with only symbols_to_sell
+            filtered_excel_data = {
+                'accounts': [excel_data['accounts'][i] for i in filtered_indices],
+                'symbols': [excel_data['symbols'][i] for i in filtered_indices],
+                'quantities': [excel_data['quantities'][i] for i in filtered_indices],
+                'actions': [excel_data['actions'][i] for i in filtered_indices],
+                'order_types': [excel_data['order_types'][i] for i in filtered_indices],
+                'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
+                'brokers': [excel_data['brokers'][i] for i in filtered_indices],
+                'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
+            }
+            
+            logger.info(f"Filtered to {len(filtered_indices)} orders for {len(symbols_to_sell)} symbols")
+            
+            # Build orders from the filtered excel_data
+            self.all_orders = OrderBuilder.build_orders(filtered_excel_data)
             
             if not self.all_orders:
                 self.info_label.setText("No orders found in Excel")
@@ -382,10 +404,31 @@ class SellTab(QWidget):
             self.status_label.setText("Applying ORO position logic...")
             excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
             
+            # Filter excel_data to ONLY include symbols marked for selling
+            filtered_indices = []
+            for i, symbol in enumerate(excel_data['symbols']):
+                if symbol in symbols_to_sell:
+                    filtered_indices.append(i)
+            
+            # Create filtered excel_data with only symbols_to_sell
+            filtered_excel_data = {
+                'accounts': [excel_data['accounts'][i] for i in filtered_indices],
+                'symbols': [excel_data['symbols'][i] for i in filtered_indices],
+                'quantities': [excel_data['quantities'][i] for i in filtered_indices],
+                'actions': [excel_data['actions'][i] for i in filtered_indices],
+                'order_types': [excel_data['order_types'][i] for i in filtered_indices],
+                'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
+                'brokers': [excel_data['brokers'][i] for i in filtered_indices],
+                'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
+            }
+            
+            logger.info(f"Filtered to {len(filtered_indices)} orders for {len(symbols_to_sell)} symbols")
+            
             # Rebuild orders (this filters out zero quantities)
             self.status_label.setText("Validating orders...")
             logger.info("Building and validating orders...")
-            self.all_orders = OrderBuilder.build_orders(excel_data)
+            self.all_orders = OrderBuilder.build_orders(filtered_excel_data)
             
             logger.info(f"Built {len(self.all_orders)} valid orders (zero quantities filtered out)")
             

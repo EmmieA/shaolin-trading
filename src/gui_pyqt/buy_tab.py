@@ -239,7 +239,7 @@ class BuyTab(QWidget):
                 symbols_to_exclude = {symbol for symbol, has_marker in sell_markers.items() if has_marker}
                 
                 if symbols_to_exclude:
-                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL from BUY tab: {', '.join(symbols_to_exclude)}")
+                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL from BUY tab: {', '.join(sorted(symbols_to_exclude))}")
                     
                     # Filter out orders for symbols marked for SELL
                     indices_to_keep = [
@@ -247,10 +247,16 @@ class BuyTab(QWidget):
                         if excel_data['symbols'][i] not in symbols_to_exclude
                     ]
                     
+                    # Get symbols we want to KEEP (inverse of symbols_to_exclude)
+                    symbols_to_keep = set(excel_data['symbols'][i] for i in indices_to_keep)
+                    
                     # Rebuild excel_data without the excluded symbols
                     for key in excel_data:
                         if isinstance(excel_data[key], list):
                             excel_data[key] = [excel_data[key][i] for i in indices_to_keep]
+                        elif key == 'sell_markers' and isinstance(excel_data[key], dict):
+                            # Also filter the sell_markers dict to only include kept symbols
+                            excel_data[key] = {k: v for k, v in excel_data[key].items() if k in symbols_to_keep}
             
             # Build orders
             self.all_orders = OrderBuilder.build_orders(excel_data)
@@ -340,7 +346,7 @@ class BuyTab(QWidget):
                 symbols_to_exclude = {symbol for symbol, has_marker in sell_markers.items() if has_marker}
                 
                 if symbols_to_exclude:
-                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL: {', '.join(symbols_to_exclude)}")
+                    logger.info(f"Excluding {len(symbols_to_exclude)} symbols marked for SELL: {', '.join(sorted(symbols_to_exclude))}")
                     
                     # Filter out orders for symbols marked for SELL
                     indices_to_keep = [
@@ -348,10 +354,16 @@ class BuyTab(QWidget):
                         if excel_data['symbols'][i] not in symbols_to_exclude
                     ]
                     
+                    # Get symbols we want to KEEP (inverse of symbols_to_exclude)
+                    symbols_to_keep = set(excel_data['symbols'][i] for i in indices_to_keep)
+                    
                     # Rebuild excel_data without the excluded symbols
                     for key in excel_data:
                         if isinstance(excel_data[key], list):
                             excel_data[key] = [excel_data[key][i] for i in indices_to_keep]
+                        elif key == 'sell_markers' and isinstance(excel_data[key], dict):
+                            # Also filter the sell_markers dict to only include kept symbols
+                            excel_data[key] = {k: v for k, v in excel_data[key].items() if k in symbols_to_keep}
             
             # Rebuild orders (this filters out zero quantities)
             self.status_label.setText("Validating orders...")
