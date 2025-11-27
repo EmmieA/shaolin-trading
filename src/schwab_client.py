@@ -119,11 +119,30 @@ class SchwabClient:
                     logger.info("Access token auto-refresh enabled (30-minute access tokens will refresh automatically)")
                     return True
                 except Exception as token_error:
-                    # Token is likely expired or invalid
-                    logger.warning(f"Token file exists but failed to load: {token_error}")
-                    logger.warning("Token may be expired - please re-authenticate via Settings tab")
-                    self.client = None
-                    return False
+                    # Token load failed - this often means the access token is expired
+                    # Try to refresh the token manually before giving up
+                    logger.warning(f"Token file load failed: {token_error}")
+                    logger.info("Attempting to refresh token manually...")
+                    
+                    try:
+                        # Manually refresh the token
+                        self._manual_token_refresh()
+                        
+                        # Now try loading the client again with the refreshed token
+                        self.client = auth.client_from_token_file(
+                            token_path=str(self.token_path),
+                            api_key=Config.SCHWAB_API_KEY,
+                            app_secret=Config.SCHWAB_API_SECRET,
+                            asyncio=False
+                        )
+                        logger.info("✓ Token refreshed successfully - authentication complete")
+                        return True
+                    except Exception as refresh_error:
+                        # Refresh failed - token is truly expired (7 days)
+                        logger.error(f"Token refresh failed: {refresh_error}")
+                        logger.warning("Refresh token expired - please re-authenticate via Settings tab")
+                        self.client = None
+                        return False
             else:
                 # No token file - user needs to authenticate via Settings tab
                 logger.warning("No token file found - authentication required")
@@ -343,6 +362,73 @@ class SchwabClient:
             
         except Exception as e:
             logger.error(f"Re-authentication failed: {e}")
+            raise
+    
+    def _manual_token_refresh(self):
+        """
+        Manually refresh the token without requiring an existing client.
+        Used during authentication startup when client load fails.
+        
+        Raises:
+            Exception: If refresh fails
+        """
+        if not self.token_path.exists():
+            raise Exception("No token file found")
+        
+        try:
+            import json
+            import time
+            import base64
+            import requests
+            
+            with open(self.token_path, 'r') as f:
+                token_data = json.load(f)
+            
+            # Get refresh token
+            refresh_token = token_data.get('token', {}).get('refresh_token')
+            if not refresh_token:
+                raise Exception("No refresh token available in token file")
+            
+            logger.info("Refreshing access token using refresh token...")
+            
+            # Call Schwab OAuth API to refresh
+            credentials = f"{Config.SCHWAB_API_KEY}:{Config.SCHWAB_API_SECRET}"
+            encoded_creds = base64.b64encode(credentials.encode()).decode()
+            
+            response = requests.post(
+                "https://api.schwabapi.com/v1/oauth/token",
+                headers={
+                    'Authorization': f'Basic {encoded_creds}',
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                data={
+                    'grant_type': 'refresh_token',
+                    'refresh_token': refresh_token
+                },
+                timeout=10
+            )
+            
+            if response.status_code != 200:
+                raise Exception(f"Token refresh failed: {response.status_code} - {response.text}")
+            
+            new_token = response.json()
+            
+            # CRITICAL: Preserve old refresh_token if not returned
+            if 'refresh_token' not in new_token:
+                new_token['refresh_token'] = refresh_token
+                logger.debug("Preserved refresh_token (not returned by Schwab)")
+            
+            # Update token file
+            token_data['token'] = new_token
+            token_data['creation_timestamp'] = time.time()
+            
+            with open(self.token_path, 'w') as f:
+                json.dump(token_data, f, indent=2)
+            
+            logger.info("✓ Access token refreshed successfully")
+            
+        except Exception as e:
+            logger.error(f"Manual token refresh failed: {e}")
             raise
     
     def _refresh_token_if_needed(self):

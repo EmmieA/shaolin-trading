@@ -19,7 +19,10 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+
+# Extras for development
 /startup_diagnostic.txt
+/temp-doc.md
 
 # Virtual environments
 venv/

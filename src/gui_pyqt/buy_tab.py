@@ -537,14 +537,15 @@ class BuyTab(QWidget):
             logger.info(f"Submitting {len(orders_to_submit)} orders to Schwab...")
             
             if not self.schwab_client:
-                logger.warning("No shared Schwab client found - creating new instance")
-                self.schwab_client = SchwabClient()
-                try:
-                    self.schwab_client.authenticate()
-                    logger.info("Schwab client authenticated successfully")
-                except Exception as e:
-                    logger.error(f"Failed to authenticate Schwab client: {e}")
-                    submission_errors.append(f"Schwab authentication failed: {e}")
+                error_msg = "Schwab client not available. Please restart the application or re-authenticate in Settings."
+                logger.error(error_msg)
+                QMessageBox.critical(
+                    self,
+                    "Schwab Client Not Available",
+                    error_msg
+                )
+                self.set_submit_button_enabled(True)
+                return
             
             if self.schwab_client:
                 try:

@@ -44,14 +44,10 @@ class ActiveOrdersTab(QWidget):
         self.schwab_client = schwab_client  # Use shared client if provided
         self.main_window = main_window  # For 401 error handling
         
-        # If no shared client provided, create our own (fallback)
+        # Schwab client should always be provided by MainWindow (singleton pattern)
         if not self.schwab_client:
-            logger.warning("No shared Schwab client found - creating new instance")
-            self.schwab_client = SchwabClient()
-            try:
-                self.schwab_client.authenticate()
-            except Exception as e:
-                logger.error(f"Failed to authenticate Schwab client: {e}")
+            logger.error("No Schwab client provided - Active Orders tab may not function correctly")
+            logger.error("This indicates an initialization problem - check MainWindow setup")
         
         self.order_groups = {}  # Will store {(symbol, action): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
