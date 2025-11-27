@@ -122,8 +122,8 @@ class SchwabClient:
                     # If the access token is expired, this will fail and trigger manual refresh
                     logger.info("Validating token with test API call...")
                     try:
-                        # Get user preferences as a lightweight test call
-                        test_response = self.client.get_user_preference()
+                        # Get account numbers as a lightweight test call
+                        test_response = self.client.get_account_numbers()
                         if test_response.status_code != 200:
                             raise Exception(f"Token validation failed: HTTP {test_response.status_code}")
                         logger.info("✓ Token validated successfully")
