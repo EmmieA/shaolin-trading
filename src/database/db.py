@@ -81,7 +81,9 @@ class OrderDatabase:
         logger.info(f"Database initialized: {self.db_path}")
     
     def _migrate_add_batch_id(self, cursor):
-        """Add batch_id column to existing databases if not present."""
+        """Add batch_id column to existing databases if not present, and assign batch_ids to existing orders."""
+        import uuid
+        
         # Check if batch_id column exists
         cursor.execute("PRAGMA table_info(orders)")
         columns = [row[1] for row in cursor.fetchall()]
@@ -90,6 +92,70 @@ class OrderDatabase:
             logger.info("Migrating database: adding batch_id column...")
             cursor.execute('ALTER TABLE orders ADD COLUMN batch_id TEXT')
             logger.info("Migration complete: batch_id column added")
+        
+        # Always check if there are orders without batch_ids and assign them
+        # This handles both fresh migrations and existing databases
+        self._assign_batch_ids_to_existing_orders(cursor)
+    
+    def _assign_batch_ids_to_existing_orders(self, cursor):
+        """
+        Assign batch_ids to existing orders that don't have one.
+        
+        Groups orders by (symbol, action, order_type, submitted_at minute) and assigns
+        the same batch_id to orders that were likely submitted together.
+        """
+        import uuid
+        
+        logger.info("Assigning batch_ids to existing orders...")
+        
+        # Get all orders without batch_id
+        cursor.execute('''
+            SELECT id, symbol, action, order_type, submitted_at 
+            FROM orders 
+            WHERE batch_id IS NULL
+            ORDER BY submitted_at
+        ''')
+        orders = cursor.fetchall()
+        
+        if not orders:
+            logger.info("No orders need batch_id assignment")
+            return
+        
+        # Group orders by (symbol, action, order_type, submitted_at minute)
+        # This groups orders that were submitted together
+        groups = {}
+        for order_id, symbol, action, order_type, submitted_at in orders:
+            # Round submitted_at to the minute for grouping
+            # Format: "2025-12-08T20:34:07" -> "2025-12-08T20:34"
+            time_key = submitted_at[:16] if submitted_at else "unknown"
+            group_key = (symbol, action, order_type, time_key)
+            
+            if group_key not in groups:
+                groups[group_key] = {
+                    'batch_id': str(uuid.uuid4()),
+                    'order_ids': []
+                }
+            groups[group_key]['order_ids'].append(order_id)
+        
+        # Update orders with their batch_ids
+        updated_count = 0
+        for group_key, group_data in groups.items():
+            batch_id = group_data['batch_id']
+            order_ids = group_data['order_ids']
+            
+            # Update all orders in this group
+            placeholders = ','.join('?' * len(order_ids))
+            cursor.execute(f'''
+                UPDATE orders 
+                SET batch_id = ? 
+                WHERE id IN ({placeholders})
+            ''', [batch_id] + order_ids)
+            
+            updated_count += len(order_ids)
+            symbol, action, order_type, time_key = group_key
+            logger.info(f"Assigned batch {batch_id[-8:]} to {len(order_ids)} orders: {symbol} {action} {order_type} @ {time_key}")
+        
+        logger.info(f"Migration complete: assigned batch_ids to {updated_count} orders in {len(groups)} groups")
     
     def add_order(self, order: TrackedOrder) -> int:
         """

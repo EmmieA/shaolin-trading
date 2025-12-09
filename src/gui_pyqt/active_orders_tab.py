@@ -384,13 +384,17 @@ class ActiveOrdersTab(QWidget):
         """)
         header_layout.addWidget(type_label)
         
+        # Add spacing before Total shares
+        header_layout.addSpacing(16)
+        
         # Total shares
         total_shares = sum(order.quantity for order in orders)
         total_label = QLabel(f"Total: {total_shares} shares")
         total_label.setStyleSheet("font-size: 12pt; color: rgba(255, 255, 255, 0.8);")
         header_layout.addWidget(total_label)
-
         
+        # Add spacing after Total shares
+        header_layout.addSpacing(16)
         
         # Submitted time (first order's time)
         submitted_time = orders[0].submitted_at.strftime("%I:%M:%S %p")
@@ -402,7 +406,7 @@ class ActiveOrdersTab(QWidget):
         if batch_id:
             batch_short = batch_id[-8:]
             batch_label = QLabel(f"Batch: {batch_short}")
-            batch_label.setStyleSheet("font-size: 9pt; color: rgba(255, 255, 255, 0.4); font-family: 'Courier New';")
+            batch_label.setStyleSheet("font-size: 10pt; color: rgba(255, 255, 255, 0.6);")
             batch_label.setToolTip(f"Full batch ID: {batch_id}")
             header_layout.addWidget(batch_label)
         
