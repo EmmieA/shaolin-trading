@@ -6,12 +6,38 @@ reusable widgets with encapsulated styling and behavior.
 """
 from PyQt6.QtWidgets import (
     QLabel, QWidget, QVBoxLayout, QPushButton, QHBoxLayout, 
-    QTableWidgetItem, QDialog
+    QTableWidgetItem, QDialog, QComboBox
 )
 from PyQt6.QtCore import Qt, QSize
 from PyQt6.QtGui import QIcon, QFont
 import qtawesome as qta
 from pathlib import Path
+
+
+class ScrollResistantComboBox(QComboBox):
+    """
+    A QComboBox that only responds to mouse wheel events when focused.
+    
+    This prevents accidental selection changes when scrolling a page
+    and the mouse happens to hover over a combo box.
+    
+    Usage:
+        combo = ScrollResistantComboBox()
+        combo.addItems(['Option 1', 'Option 2', 'Option 3'])
+    """
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # Don't accept focus from mouse wheel - must click to focus
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    
+    def wheelEvent(self, event):
+        """Only handle wheel events if the combo box has focus."""
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            # Pass the event to parent (allows page scrolling to continue)
+            event.ignore()
 
 
 class TabTitle(QLabel):

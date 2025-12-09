@@ -6,7 +6,7 @@ of the same symbol can be managed independently.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, 
-    QMessageBox, QScrollArea, QFrame, QGroupBox, QComboBox, QDialog
+    QMessageBox, QScrollArea, QFrame, QGroupBox, QDialog
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QFont
@@ -22,7 +22,7 @@ from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
-from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton, StyledConfirmationDialog
+from src.gui_pyqt.components import TabTitle, ChipButton, OutlinedButton, StyledConfirmationDialog, ScrollResistantComboBox
 from src.gui_pyqt.spacing import add_vertical_spacer
 
 
@@ -435,11 +435,12 @@ class ActiveOrdersTab(QWidget):
         actions_layout = QHBoxLayout()
         
         # Order Type combo box (for Cancel & Replace)
+        # Using ScrollResistantComboBox to prevent accidental changes when scrolling the page
         order_type_label = QLabel("Order Type:")
         order_type_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
         actions_layout.addWidget(order_type_label)
         
-        order_type_combo = QComboBox()
+        order_type_combo = ScrollResistantComboBox()
         order_type_combo.addItems(['MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT', 'TRAILSTOP', 'TRAILSTOPLIMIT', 'MOC', 'LOC'])
         order_type_combo.setCurrentText(orders[0].order_type)  # Set to current order type
         order_type_combo.setMinimumWidth(150)
@@ -451,11 +452,12 @@ class ActiveOrdersTab(QWidget):
         actions_layout.addSpacing(20)  # Add space between combos
         
         # Duration combo box (for Cancel & Replace)
+        # Using ScrollResistantComboBox to prevent accidental changes when scrolling the page
         duration_label = QLabel("Duration:")
         duration_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
         actions_layout.addWidget(duration_label)
         
-        duration_combo = QComboBox()
+        duration_combo = ScrollResistantComboBox()
         duration_combo.addItems(['DAY', 'GTC', 'GTC_EXT', 'EXT', 'EXTO', 'GTC_EXTO', 'AM', 'PM'])
         duration_combo.setCurrentText(orders[0].duration)  # Set to current duration
         duration_combo.setMinimumWidth(120)
