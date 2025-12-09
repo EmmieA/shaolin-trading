@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal, QSize
 from PyQt6.QtGui import QColor
 from loguru import logger
+import uuid
 
 from config import Config
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -791,12 +792,16 @@ class SellTab(QWidget):
             if result.get('status') not in ['success', 'simulated']:
                 raise Exception(result.get('message', 'Unknown error'))
             
+            # Generate a batch_id for this submission - all orders in this batch share the same ID
+            batch_id = str(uuid.uuid4())
+            logger.info(f"Generated batch_id for this submission: {batch_id}")
+            
             # Save to database with Schwab order IDs
             for order_result in result.get('results', []):
                 order = order_result['order']
                 schwab_order_id = order_result.get('order_id')
                 
-                logger.info(f"Saving order to database: {order.symbol} - order_type='{order.order_type}', duration='{order.duration}', schwab_id={schwab_order_id}")
+                logger.info(f"Saving order to database: {order.symbol} - order_type='{order.order_type}', duration='{order.duration}', schwab_id={schwab_order_id}, batch={batch_id}")
                 tracked_order = TrackedOrder(
                     account=order.account,
                     symbol=order.symbol,
@@ -807,7 +812,8 @@ class SellTab(QWidget):
                     stop_price=order.stop_price,
                     duration=order.duration,
                     status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
-                    schwab_order_id=schwab_order_id
+                    schwab_order_id=schwab_order_id,
+                    batch_id=batch_id
                 )
                 self.db.add_order(tracked_order)
             

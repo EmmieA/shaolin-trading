@@ -51,6 +51,7 @@ class OrderDatabase:
                 notes TEXT,
                 replaced_by INTEGER,
                 replaces INTEGER,
+                batch_id TEXT,
                 FOREIGN KEY (replaced_by) REFERENCES orders(id),
                 FOREIGN KEY (replaces) REFERENCES orders(id)
             )
@@ -67,8 +68,28 @@ class OrderDatabase:
             CREATE INDEX IF NOT EXISTS idx_submitted ON orders(submitted_at)
         ''')
         
+        # Migration: Add batch_id column if it doesn't exist (for existing databases)
+        # Must run BEFORE creating the batch_id index
+        self._migrate_add_batch_id(cursor)
+        
+        # Now safe to create batch_id index (column exists)
+        cursor.execute('''
+            CREATE INDEX IF NOT EXISTS idx_batch_id ON orders(batch_id)
+        ''')
+        
         self.conn.commit()
         logger.info(f"Database initialized: {self.db_path}")
+    
+    def _migrate_add_batch_id(self, cursor):
+        """Add batch_id column to existing databases if not present."""
+        # Check if batch_id column exists
+        cursor.execute("PRAGMA table_info(orders)")
+        columns = [row[1] for row in cursor.fetchall()]
+        
+        if 'batch_id' not in columns:
+            logger.info("Migrating database: adding batch_id column...")
+            cursor.execute('ALTER TABLE orders ADD COLUMN batch_id TEXT')
+            logger.info("Migration complete: batch_id column added")
     
     def add_order(self, order: TrackedOrder) -> int:
         """
@@ -85,8 +106,8 @@ class OrderDatabase:
             INSERT INTO orders (
                 schwab_order_id, account, symbol, quantity, action, order_type,
                 limit_price, stop_price, duration, status, submitted_at, filled_at,
-                filled_quantity, filled_price, notes, replaced_by, replaces
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                filled_quantity, filled_price, notes, replaced_by, replaces, batch_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             order.schwab_order_id,
             order.account,
@@ -104,12 +125,13 @@ class OrderDatabase:
             order.filled_price,
             order.notes,
             order.replaced_by,
-            order.replaces
+            order.replaces,
+            order.batch_id
         ))
         
         self.conn.commit()
         order_id = cursor.lastrowid
-        logger.info(f"Order added to database: ID={order_id}, {order.action} {order.quantity} {order.symbol}")
+        logger.info(f"Order added to database: ID={order_id}, {order.action} {order.quantity} {order.symbol}, batch={order.batch_id}")
         return order_id
     
     def get_order(self, order_id: int) -> Optional[TrackedOrder]:
@@ -234,6 +256,9 @@ class OrderDatabase:
     
     def _row_to_order(self, row: sqlite3.Row) -> TrackedOrder:
         """Convert database row to TrackedOrder object."""
+        # Handle batch_id for backward compatibility (may not exist in old databases)
+        batch_id = row['batch_id'] if 'batch_id' in row.keys() else None
+        
         return TrackedOrder(
             id=row['id'],
             schwab_order_id=row['schwab_order_id'],
@@ -252,7 +277,8 @@ class OrderDatabase:
             filled_price=row['filled_price'],
             notes=row['notes'],
             replaced_by=row['replaced_by'],
-            replaces=row['replaces']
+            replaces=row['replaces'],
+            batch_id=batch_id
         )
     
     def clear_all_orders(self) -> int:

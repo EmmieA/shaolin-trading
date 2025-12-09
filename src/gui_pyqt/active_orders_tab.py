@@ -1,6 +1,8 @@
 """
 Active orders tab - view, cancel, and replace orders.
-Displays orders grouped by symbol and action (BUY/SELL).
+Displays orders grouped by symbol, action (BUY/SELL), and batch_id.
+Each order submission creates a unique batch_id so separate submissions
+of the same symbol can be managed independently.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, 
@@ -12,6 +14,7 @@ from loguru import logger
 from collections import defaultdict
 from datetime import datetime
 import qtawesome as qta
+import uuid
 
 from config import Config
 from src.database.db import OrderDatabase
@@ -24,7 +27,7 @@ from src.gui_pyqt.spacing import add_vertical_spacer
 
 
 class ActiveOrdersTab(QWidget):
-    """Tab for managing active orders, grouped by symbol and action."""
+    """Tab for managing active orders, grouped by symbol, action, and batch_id."""
     
     # Signals
     order_cancelled = pyqtSignal(int)  # order_id
@@ -49,10 +52,10 @@ class ActiveOrdersTab(QWidget):
             logger.error("No Schwab client provided - Active Orders tab may not function correctly")
             logger.error("This indicates an initialization problem - check MainWindow setup")
         
-        self.order_groups = {}  # Will store {(symbol, action): [orders]}
+        self.order_groups = {}  # Will store {(symbol, action, batch_id): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
-        self.duration_combos = {}  # Will store {(symbol, action): QComboBox}
+        self.duration_combos = {}  # Will store {(symbol, action, batch_id): QComboBox}
         self.last_synced_time = None  # Track when we last synced with Schwab
         
         self.init_ui()
@@ -157,10 +160,13 @@ class ActiveOrdersTab(QWidget):
             # Get active orders from database
             orders = self.db.get_active_orders()
             
-            # Group by (symbol, action)
+            # Group by (symbol, action, batch_id) - batch_id allows separate order groups
+            # for the same symbol when submitted at different times with different parameters
             self.order_groups = defaultdict(list)
             for order in orders:
-                key = (order.symbol, order.action)
+                # Use batch_id if available, otherwise fall back to legacy behavior (None)
+                batch_id = order.batch_id if hasattr(order, 'batch_id') else None
+                key = (order.symbol, order.action, batch_id)
                 self.order_groups[key].append(order)
             
             # Clear existing groups
@@ -179,10 +185,10 @@ class ActiveOrdersTab(QWidget):
                     f"in {total_groups} group{'s' if total_groups != 1 else ''}"
                 )
                 
-                # Create a card for each group (sorted by Excel symbol order)
+                # Create a card for each group (sorted by Excel symbol order, then by submission time)
                 sorted_groups = self._sort_groups_by_symbol_order(self.order_groups)
-                for (symbol, action), group_orders in sorted_groups:
-                    self.create_order_group_card(symbol, action, group_orders)
+                for (symbol, action, batch_id), group_orders in sorted_groups:
+                    self.create_order_group_card(symbol, action, batch_id, group_orders)
                 
                 # Add stretch at the end to push groups to top
                 self.groups_layout.addStretch()
@@ -317,13 +323,14 @@ class ActiveOrdersTab(QWidget):
         # Clear the duration combo box references
         self.duration_combos.clear()
     
-    def create_order_group_card(self, symbol: str, action: str, orders: list):
+    def create_order_group_card(self, symbol: str, action: str, batch_id: str, orders: list):
         """
         Create a visual card for a group of orders.
         
         Args:
             symbol: Stock symbol (e.g., 'AAPL')
             action: BUY or SELL
+            batch_id: UUID identifying this batch of orders (or None for legacy orders)
             orders: List of TrackedOrder objects
         """
         # Create group box (card)
@@ -370,6 +377,20 @@ class ActiveOrdersTab(QWidget):
         """)
         header_layout.addWidget(action_label)
         
+        # Order type badge (show the order type for this batch)
+        order_type = orders[0].order_type if orders else "UNKNOWN"
+        type_color = "#9C27B0" if order_type in ["STOP", "STOP_LIMIT"] else "#607D8B"
+        type_label = QLabel(f"  {order_type}  ")
+        type_label.setStyleSheet(f"""
+            background-color: {type_color};
+            color: white;
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-weight: bold;
+            font-size: 9pt;
+        """)
+        header_layout.addWidget(type_label)
+        
         # Total shares
         total_shares = sum(order.quantity for order in orders)
         total_label = QLabel(f"Total: {total_shares} shares")
@@ -383,6 +404,14 @@ class ActiveOrdersTab(QWidget):
         time_label = QLabel(f"Submitted: {submitted_time}")
         time_label.setStyleSheet("font-size: 10pt; color: rgba(255, 255, 255, 0.6);")
         header_layout.addWidget(time_label)
+        
+        # Batch ID reference (short version for display - last 8 chars)
+        if batch_id:
+            batch_short = batch_id[-8:]
+            batch_label = QLabel(f"Batch: {batch_short}")
+            batch_label.setStyleSheet("font-size: 9pt; color: rgba(255, 255, 255, 0.4); font-family: 'Courier New';")
+            batch_label.setToolTip(f"Full batch ID: {batch_id}")
+            header_layout.addWidget(batch_label)
         
         header_layout.addStretch()
         
@@ -419,8 +448,8 @@ class ActiveOrdersTab(QWidget):
         duration_combo.setMinimumWidth(120)
         actions_layout.addWidget(duration_combo)
         
-        # Store reference to combo box for this group
-        self.duration_combos[(symbol, action)] = duration_combo
+        # Store reference to combo box for this group (keyed by symbol, action, batch_id)
+        self.duration_combos[(symbol, action, batch_id)] = duration_combo
         
         actions_layout.addSpacing(20)  # Add space between combo and buttons
         
@@ -430,7 +459,8 @@ class ActiveOrdersTab(QWidget):
             icon="mdi6.close-circle",
             color="#F44336"  # Material Red
         )
-        cancel_all_btn.clicked.connect(lambda: self.cancel_all_for_group(symbol, action))
+        # Capture batch_id in lambda to ensure correct group is cancelled
+        cancel_all_btn.clicked.connect(lambda checked, s=symbol, a=action, b=batch_id: self.cancel_all_for_group(s, a, b))
         actions_layout.addWidget(cancel_all_btn)
         
         # Cancel & Replace button
@@ -439,7 +469,8 @@ class ActiveOrdersTab(QWidget):
             icon="mdi6.swap-horizontal",
             color="#FF9800"  # Material Orange
         )
-        cancel_replace_btn.clicked.connect(lambda: self.cancel_and_replace_group(symbol, action))
+        # Capture batch_id in lambda to ensure correct group is replaced
+        cancel_replace_btn.clicked.connect(lambda checked, s=symbol, a=action, b=batch_id: self.cancel_and_replace_group(s, a, b))
         actions_layout.addWidget(cancel_replace_btn)
         
         actions_layout.addStretch()
@@ -451,25 +482,35 @@ class ActiveOrdersTab(QWidget):
     
     def _sort_groups_by_symbol_order(self, order_groups):
         """
-        Sort order groups by symbol according to Excel row order.
+        Sort order groups by symbol according to Excel row order, then by submission time.
         
         Args:
-            order_groups: Dict of {(symbol, action): [orders]}
+            order_groups: Dict of {(symbol, action, batch_id): [orders]}
             
         Returns:
-            List of ((symbol, action), [orders]) tuples sorted by symbol order from Excel
+            List of ((symbol, action, batch_id), [orders]) tuples sorted by symbol order from Excel,
+            then by submission time (oldest first within same symbol)
         """
         if not self.symbol_order:
-            # If we don't have the symbol order, return as-is
-            return order_groups.items()
+            # If we don't have the symbol order, sort by submission time only
+            def sort_key_time_only(item):
+                orders = item[1]
+                # Use the earliest submission time in the group
+                min_time = min(o.submitted_at for o in orders if o.submitted_at)
+                return min_time
+            return sorted(order_groups.items(), key=sort_key_time_only)
         
         # Create a mapping of symbol to its position in Excel
         symbol_position = {symbol: i for i, symbol in enumerate(self.symbol_order)}
         
-        # Sort groups: those in symbol_order come first (by position), others at the end
+        # Sort groups: by symbol order first, then by submission time within same symbol
         def sort_key(item):
-            (symbol, action) = item[0]  # Extract symbol from the key tuple
-            return symbol_position.get(symbol, 999)  # 999 for symbols not in the list
+            (symbol, action, batch_id) = item[0]  # Extract from the key tuple
+            orders = item[1]
+            symbol_pos = symbol_position.get(symbol, 999)  # 999 for symbols not in the list
+            # Use the earliest submission time in the group
+            min_time = min(o.submitted_at for o in orders if o.submitted_at)
+            return (symbol_pos, min_time)
         
         return sorted(order_groups.items(), key=sort_key)
     
@@ -692,22 +733,25 @@ class ActiveOrdersTab(QWidget):
         
         return row
     
-    def cancel_all_for_group(self, symbol: str, action: str):
+    def cancel_all_for_group(self, symbol: str, action: str, batch_id: str = None):
         """
-        Cancel all orders for a specific symbol/action group.
+        Cancel all orders for a specific symbol/action/batch group.
         
         Args:
             symbol: Stock symbol
             action: BUY or SELL
+            batch_id: UUID identifying the batch (or None for legacy orders)
         """
-        orders = self.order_groups.get((symbol, action), [])
+        orders = self.order_groups.get((symbol, action, batch_id), [])
         if not orders:
             return
         
         # Confirmation dialog
         total_shares = sum(order.quantity for order in orders)
+        order_type = orders[0].order_type if orders else "UNKNOWN"
+        batch_ref = f" (batch: {batch_id[-8:]})" if batch_id else ""
         message = (
-            f"Cancel ALL {action} orders for {symbol}?\n\n"
+            f"Cancel ALL {action} {order_type} orders for {symbol}{batch_ref}?\n\n"
             f"This will cancel {len(orders)} order(s) totaling {total_shares} shares:\n" +
             "\n".join([f"  • {order.account}: {order.quantity} shares (ID: {order.id})" for order in orders]) +
             "\n\nThis action cannot be undone."
@@ -781,15 +825,16 @@ class ActiveOrdersTab(QWidget):
             QMessageBox.critical(self, "Cancel Failed", f"Failed to cancel orders:\n\n{str(e)}")
             logger.error(f"Cancel failed for {symbol} {action}: {e}")
     
-    def cancel_and_replace_group(self, symbol: str, action: str):
+    def cancel_and_replace_group(self, symbol: str, action: str, batch_id: str = None):
         """
         Cancel existing orders and replace with new orders from Excel.
         
         Args:
             symbol: Stock symbol
             action: BUY or SELL
+            batch_id: UUID identifying the batch (or None for legacy orders)
         """
-        orders = self.order_groups.get((symbol, action), [])
+        orders = self.order_groups.get((symbol, action, batch_id), [])
         if not orders:
             return
         
@@ -803,8 +848,8 @@ class ActiveOrdersTab(QWidget):
             # Get order type from first existing order
             order_type = orders[0].order_type
             
-            # Get duration from the combo box for this group
-            duration_combo = self.duration_combos.get((symbol, action))
+            # Get duration from the combo box for this group (keyed by symbol, action, batch_id)
+            duration_combo = self.duration_combos.get((symbol, action, batch_id))
             if duration_combo:
                 duration = duration_combo.currentText()
                 logger.info(f"Using selected duration: {duration}")
@@ -960,6 +1005,10 @@ class ActiveOrdersTab(QWidget):
                 self.refresh()
                 return
             
+            # Generate a new batch_id for the replacement orders
+            new_batch_id = str(uuid.uuid4())
+            logger.info(f"Generated new batch_id for replacement orders: {new_batch_id}")
+            
             # Process results and save to database
             for result in submit_result.get('results', []):
                 order = result['order']
@@ -968,7 +1017,7 @@ class ActiveOrdersTab(QWidget):
                 # Find the old order this is replacing (by matching account)
                 old_order = old_orders_by_account.get(order.account)
                 
-                # Save new order to database
+                # Save new order to database with new batch_id
                 tracked_order = TrackedOrder(
                     account=order.account,
                     symbol=order.symbol,
@@ -979,16 +1028,17 @@ class ActiveOrdersTab(QWidget):
                     stop_price=order.stop_price,
                     duration=order.duration,
                     status=OrderStatus.SIMULATED if Config.PAPER_TRADING else OrderStatus.SUBMITTED,
-                    schwab_order_id=schwab_order_id
+                    schwab_order_id=schwab_order_id,
+                    batch_id=new_batch_id
                 )
                 new_order_id = self.db.add_order(tracked_order)
                 
                 # Link old and new orders in replacement chain
                 if old_order:
                     self.db.mark_replaced(old_order.id, new_order_id)
-                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account} (replaces order {old_order.id})")
+                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account} (replaces order {old_order.id}), batch={new_batch_id}")
                 else:
-                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account}")
+                    logger.info(f"Saved new order {new_order_id}: {order.symbol} {order.quantity} shares in {order.account}, batch={new_batch_id}")
                 
                 self.order_cancelled.emit(old_order.id if old_order else None)
                 self.order_replaced.emit(old_order.id if old_order else None, new_order_id)

@@ -46,6 +46,7 @@ class OrderStatus(str, Enum):
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     CANCELED = "CANCELED"  # Schwab spelling
     CANCELLED = "CANCELLED"  # Alternative spelling
+    PENDING_CANCEL = "PENDING_CANCEL"
     REPLACED = "REPLACED"
     REJECTED = "REJECTED"
     EXPIRED = "EXPIRED"
@@ -73,7 +74,8 @@ class TrackedOrder:
         filled_price: Optional[float] = None,
         notes: str = "",
         replaced_by: Optional[int] = None,
-        replaces: Optional[int] = None
+        replaces: Optional[int] = None,
+        batch_id: Optional[str] = None
     ):
         self.id = id
         self.schwab_order_id = schwab_order_id
@@ -93,6 +95,7 @@ class TrackedOrder:
         self.notes = notes
         self.replaced_by = replaced_by
         self.replaces = replaces
+        self.batch_id = batch_id  # UUID identifying the submission batch
     
     def to_dict(self):
         """Convert to dictionary."""
@@ -114,7 +117,8 @@ class TrackedOrder:
             'filled_price': self.filled_price,
             'notes': self.notes,
             'replaced_by': self.replaced_by,
-            'replaces': self.replaces
+            'replaces': self.replaces,
+            'batch_id': self.batch_id
         }
     
     @staticmethod
@@ -138,6 +142,7 @@ class TrackedOrder:
             filled_price=data.get('filled_price'),
             notes=data.get('notes', ''),
             replaced_by=data.get('replaced_by'),
-            replaces=data.get('replaces')
+            replaces=data.get('replaces'),
+            batch_id=data.get('batch_id')
         )
 
