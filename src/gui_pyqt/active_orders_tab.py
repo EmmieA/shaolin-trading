@@ -55,6 +55,7 @@ class ActiveOrdersTab(QWidget):
         self.order_groups = {}  # Will store {(symbol, action, batch_id): [orders]}
         self.account_order = []  # Account names in Excel order for sorting
         self.symbol_order = []  # Symbol names in Excel order for sorting
+        self.order_type_combos = {}  # Will store {(symbol, action, batch_id): QComboBox}
         self.duration_combos = {}  # Will store {(symbol, action, batch_id): QComboBox}
         self.last_synced_time = None  # Track when we last synced with Schwab
         
@@ -82,15 +83,6 @@ class ActiveOrdersTab(QWidget):
         )
         self.refresh_btn.clicked.connect(self.refresh)
         button_layout.addWidget(self.refresh_btn)
-        
-        self.clear_all_btn = ChipButton(
-            text="Empty Order Database",
-            icon="mdi6.delete-sweep",
-            color="#F44336",
-            icon_size=24
-        )
-        self.clear_all_btn.clicked.connect(self.clear_all_orders)
-        button_layout.addWidget(self.clear_all_btn)
         
         button_layout.addStretch()
         
@@ -320,7 +312,8 @@ class ActiveOrdersTab(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         
-        # Clear the duration combo box references
+        # Clear the combo box references
+        self.order_type_combos.clear()
         self.duration_combos.clear()
     
     def create_order_group_card(self, symbol: str, action: str, batch_id: str, orders: list):
@@ -437,6 +430,22 @@ class ActiveOrdersTab(QWidget):
         # Action buttons row
         actions_layout = QHBoxLayout()
         
+        # Order Type combo box (for Cancel & Replace)
+        order_type_label = QLabel("Order Type:")
+        order_type_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
+        actions_layout.addWidget(order_type_label)
+        
+        order_type_combo = QComboBox()
+        order_type_combo.addItems(['MARKET', 'LIMIT', 'STOP', 'STOP_LIMIT', 'TRAILSTOP', 'TRAILSTOPLIMIT', 'MOC', 'LOC'])
+        order_type_combo.setCurrentText(orders[0].order_type)  # Set to current order type
+        order_type_combo.setMinimumWidth(150)
+        actions_layout.addWidget(order_type_combo)
+        
+        # Store reference to combo box for this group (keyed by symbol, action, batch_id)
+        self.order_type_combos[(symbol, action, batch_id)] = order_type_combo
+        
+        actions_layout.addSpacing(20)  # Add space between combos
+        
         # Duration combo box (for Cancel & Replace)
         duration_label = QLabel("Duration:")
         duration_label.setStyleSheet("font-size: 11pt; font-weight: 600; color: rgba(255, 255, 255, 0.9);")
@@ -454,6 +463,14 @@ class ActiveOrdersTab(QWidget):
         actions_layout.addSpacing(20)  # Add space between combo and buttons
         
         # Cancel All button
+        # Check if any orders in this batch are in PENDING_CANCEL status
+        # If so, disable the cancel/replace buttons since cancellation is already in progress
+        pending_cancel_statuses = ['PENDING_CANCEL']
+        is_pending_cancel = any(
+            (order.status.value if hasattr(order.status, 'value') else str(order.status)) in pending_cancel_statuses
+            for order in orders
+        )
+        
         cancel_all_btn = OutlinedButton(
             text="Cancel All",
             icon="mdi6.close-circle",
@@ -461,6 +478,9 @@ class ActiveOrdersTab(QWidget):
         )
         # Capture batch_id in lambda to ensure correct group is cancelled
         cancel_all_btn.clicked.connect(lambda checked, s=symbol, a=action, b=batch_id: self.cancel_all_for_group(s, a, b))
+        if is_pending_cancel:
+            cancel_all_btn.setEnabled(False)
+            cancel_all_btn.setToolTip("Cancellation already in progress")
         actions_layout.addWidget(cancel_all_btn)
         
         # Cancel & Replace button
@@ -471,6 +491,9 @@ class ActiveOrdersTab(QWidget):
         )
         # Capture batch_id in lambda to ensure correct group is replaced
         cancel_replace_btn.clicked.connect(lambda checked, s=symbol, a=action, b=batch_id: self.cancel_and_replace_group(s, a, b))
+        if is_pending_cancel:
+            cancel_replace_btn.setEnabled(False)
+            cancel_replace_btn.setToolTip("Cancellation already in progress")
         actions_layout.addWidget(cancel_replace_btn)
         
         actions_layout.addStretch()
@@ -703,6 +726,8 @@ class ActiveOrdersTab(QWidget):
             status_color = "#FF9800"  # Orange - Partial
         elif status_text in ["CANCELED", "CANCELLED", "REJECTED", "EXPIRED"]:
             status_color = "#9E9E9E"  # Gray - Cancelled/Done
+        elif status_text == "PENDING_CANCEL":
+            status_color = "#FF5722"  # Deep Orange - Cancellation in progress
         elif status_text in ["WORKING", "QUEUED"]:
             status_color = "#2196F3"  # Blue - Active
         elif status_text in ["PENDING_ACTIVATION", "AWAITING_PARENT_ORDER", "AWAITING_CONDITION", 
@@ -845,8 +870,15 @@ class ActiveOrdersTab(QWidget):
             reader = ExcelMatrixReader()
             sheet_name = Config.EXCEL_SHEET_NAME_BUY if action == "BUY" else Config.EXCEL_SHEET_NAME_SELL
             
-            # Get order type from first existing order
-            order_type = orders[0].order_type
+            # Get order type from the combo box for this group (keyed by symbol, action, batch_id)
+            order_type_combo = self.order_type_combos.get((symbol, action, batch_id))
+            if order_type_combo:
+                order_type = order_type_combo.currentText()
+                logger.info(f"Using selected order type: {order_type}")
+            else:
+                # Fallback to existing order's order_type if combo not found
+                order_type = orders[0].order_type
+                logger.warning(f"Order type combo not found, using existing: {order_type}")
             
             # Get duration from the combo box for this group (keyed by symbol, action, batch_id)
             duration_combo = self.duration_combos.get((symbol, action, batch_id))
@@ -1073,92 +1105,3 @@ class ActiveOrdersTab(QWidget):
             self.status_label.setText(f"❌ Replace failed: {str(e)}")
             QMessageBox.critical(self, "Replace Failed", f"Failed to replace orders:\n\n{str(e)}")
             logger.error(f"Cancel & replace failed for {symbol} {action}: {e}")
-    
-    def clear_all_orders(self):
-        """
-        Clear ALL orders from the database (useful for testing/development).
-        Shows a strong confirmation dialog before proceeding.
-        """
-        # Count total orders (including ALL statuses, not just active)
-        all_orders = self.db.get_all_orders(limit=None)
-        if not all_orders:
-            QMessageBox.information(
-                self,
-                "No Orders",
-                "There are no orders in the database to clear."
-            )
-            return
-        
-        # Build summary of what will be deleted
-        total_count = len(all_orders)
-        
-        # Group orders by (symbol, action) for display
-        from collections import defaultdict
-        display_groups = defaultdict(list)
-        for order in all_orders:
-            key = (order.symbol, order.action)
-            display_groups[key].append(order)
-        
-        group_count = len(display_groups)
-        
-        summary = "This will DELETE ALL orders from the database:\n\n"
-        for (symbol, action), orders in display_groups.items():
-            total_shares = sum(o.quantity for o in orders)
-            status_summary = {}
-            for o in orders:
-                status_summary[o.status.value] = status_summary.get(o.status.value, 0) + 1
-            status_str = ", ".join([f"{count} {status}" for status, count in status_summary.items()])
-            summary += f"  • {symbol} {action}: {len(orders)} order(s) ({status_str}), {total_shares} shares\n"
-        summary += f"\n⚠️  Total: {total_count} orders in {group_count} groups"
-        summary += "\n\n❌ THIS ACTION CANNOT BE UNDONE ❌"
-        summary += "\n\nAre you absolutely sure?"
-        
-        # Show confirmation dialog
-        reply = QMessageBox.warning(
-            self,
-            "⚠️  CLEAR ALL ORDERS - Confirm",
-            summary,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        
-        if reply != QMessageBox.StandardButton.Yes:
-            self.status_label.setText("Clear cancelled")
-            return
-        
-        # Second confirmation (extra safety)
-        reply2 = QMessageBox.critical(
-            self,
-            "⚠️  FINAL CONFIRMATION",
-            f"You are about to DELETE {total_count} orders.\n\n"
-            "Type 'DELETE' to confirm this is really what you want to do.",
-            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel
-        )
-        
-        if reply2 != QMessageBox.StandardButton.Ok:
-            self.status_label.setText("Clear cancelled")
-            return
-        
-        try:
-            self.status_label.setText("Clearing all orders...")
-            
-            # Delete all orders from database
-            deleted_count = self.db.clear_all_orders()
-            
-            logger.warning(f"CLEARED ALL ORDERS: {deleted_count} orders deleted from database")
-            
-            self.status_label.setText(f"✓ Cleared {deleted_count} orders from database")
-            QMessageBox.information(
-                self,
-                "Orders Cleared",
-                f"Successfully deleted {deleted_count} order(s) from the database."
-            )
-            
-            # Refresh display
-            self.refresh()
-            
-        except Exception as e:
-            self.status_label.setText(f"❌ Clear failed: {str(e)}")
-            QMessageBox.critical(self, "Clear Failed", f"Failed to clear orders:\n\n{str(e)}")
-            logger.error(f"Clear all orders failed: {e}")

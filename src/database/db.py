@@ -196,7 +196,7 @@ class OrderDatabase:
         
         return [self._row_to_order(row) for row in cursor.fetchall()]
     
-    def update_order_status(self, order_id: int, status: OrderStatus, 
+    def update_order_status(self, order_id: int, status, 
                            filled_quantity: Optional[int] = None,
                            filled_price: Optional[float] = None):
         """
@@ -204,11 +204,14 @@ class OrderDatabase:
         
         Args:
             order_id: Order ID
-            status: New status
+            status: New status (OrderStatus enum or string)
             filled_quantity: Filled quantity (optional)
             filled_price: Fill price (optional)
         """
         cursor = self.conn.cursor()
+        
+        # Handle both OrderStatus enum and string values
+        status_value = status.value if isinstance(status, OrderStatus) else str(status)
         
         if filled_quantity is not None:
             filled_at = datetime.now().isoformat()
@@ -216,16 +219,16 @@ class OrderDatabase:
                 UPDATE orders 
                 SET status = ?, filled_quantity = ?, filled_price = ?, filled_at = ?
                 WHERE id = ?
-            ''', (status.value, filled_quantity, filled_price, filled_at, order_id))
+            ''', (status_value, filled_quantity, filled_price, filled_at, order_id))
         else:
             cursor.execute('''
                 UPDATE orders 
                 SET status = ?
                 WHERE id = ?
-            ''', (status.value, order_id))
+            ''', (status_value, order_id))
         
         self.conn.commit()
-        logger.info(f"Order {order_id} status updated to {status.value}")
+        logger.info(f"Order {order_id} status updated to {status_value}")
     
     def mark_replaced(self, old_order_id: int, new_order_id: int):
         """

@@ -3,10 +3,11 @@ Order history tab - view all past orders.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QTableWidget,
-    QTableWidgetItem, QLabel, QHeaderView
+    QTableWidgetItem, QLabel, QHeaderView, QMessageBox
 )
 from PyQt6.QtCore import Qt
 from loguru import logger
+from collections import defaultdict
 
 from src.gui_pyqt.components import ChipButton, TabTitle
 from src.gui_pyqt.spacing import add_vertical_spacer
@@ -50,6 +51,15 @@ class HistoryTab(QWidget):
         )
         self.refresh_btn.clicked.connect(lambda: self.refresh())  # Use lambda to ignore the clicked signal's boolean
         button_layout.addWidget(self.refresh_btn)
+        
+        self.clear_all_btn = ChipButton(
+            text="Empty Order Database",
+            icon="mdi6.delete-sweep",
+            color="#F44336",
+            icon_size=24
+        )
+        self.clear_all_btn.clicked.connect(self.clear_all_orders)
+        button_layout.addWidget(self.clear_all_btn)
         
         button_layout.addStretch()
         
@@ -144,4 +154,93 @@ class HistoryTab(QWidget):
         except Exception as e:
             self.status_label.setText(f"❌ Error: {str(e)}")
             logger.exception(f"Error refreshing history: {e}")  # Use exception to get full traceback
+    
+    def clear_all_orders(self):
+        """
+        Clear ALL orders from the database (useful for testing/development).
+        Shows a strong confirmation dialog before proceeding.
+        """
+        # Count total orders (including ALL statuses, not just active)
+        all_orders = self.db.get_all_orders(limit=None)
+        if not all_orders:
+            QMessageBox.information(
+                self,
+                "No Orders",
+                "There are no orders in the database to clear."
+            )
+            return
+        
+        # Build summary of what will be deleted
+        total_count = len(all_orders)
+        
+        # Group orders by (symbol, action) for display
+        display_groups = defaultdict(list)
+        for order in all_orders:
+            key = (order.symbol, order.action)
+            display_groups[key].append(order)
+        
+        group_count = len(display_groups)
+        
+        summary = "This will DELETE ALL orders from the database:\n\n"
+        for (symbol, action), orders in display_groups.items():
+            total_shares = sum(o.quantity for o in orders)
+            status_summary = {}
+            for o in orders:
+                status_val = o.status.value if hasattr(o.status, 'value') else str(o.status)
+                status_summary[status_val] = status_summary.get(status_val, 0) + 1
+            status_str = ", ".join([f"{count} {status}" for status, count in status_summary.items()])
+            summary += f"  • {symbol} {action}: {len(orders)} order(s) ({status_str}), {total_shares} shares\n"
+        summary += f"\n⚠️  Total: {total_count} orders in {group_count} groups"
+        summary += "\n\n❌ THIS ACTION CANNOT BE UNDONE ❌"
+        summary += "\n\nAre you absolutely sure?"
+        
+        # Show confirmation dialog
+        reply = QMessageBox.warning(
+            self,
+            "⚠️  CLEAR ALL ORDERS - Confirm",
+            summary,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        
+        if reply != QMessageBox.StandardButton.Yes:
+            self.status_label.setText("Clear cancelled")
+            return
+        
+        # Second confirmation (extra safety)
+        reply2 = QMessageBox.critical(
+            self,
+            "⚠️  FINAL CONFIRMATION",
+            f"You are about to DELETE {total_count} orders.\n\n"
+            "This is your last chance to cancel.",
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel
+        )
+        
+        if reply2 != QMessageBox.StandardButton.Ok:
+            self.status_label.setText("Clear cancelled")
+            return
+        
+        try:
+            self.status_label.setText("Clearing all orders...")
+            
+            # Delete all orders from database
+            deleted_count = self.db.clear_all_orders()
+            
+            logger.warning(f"CLEARED ALL ORDERS: {deleted_count} orders deleted from database")
+            
+            self.status_label.setText(f"✓ Cleared {deleted_count} orders from database")
+            QMessageBox.information(
+                self,
+                "Orders Cleared",
+                f"Successfully deleted {deleted_count} order(s) from the database."
+            )
+            
+            # Refresh display
+            self.refresh()
+            
+        except Exception as e:
+            self.status_label.setText(f"❌ Clear failed: {str(e)}")
+            QMessageBox.critical(self, "Clear Failed", f"Failed to clear orders:\n\n{str(e)}")
+            logger.error(f"Clear all orders failed: {e}")
 
