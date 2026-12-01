@@ -40,8 +40,8 @@ A
 **SELL Marker Column (Column O)**
 - Optional column to mark symbols for selling
 - Place "X" or "x" in the cell to mark a symbol for sale
-- Used by SELL tab to filter which symbols to display
-- BUY tab ignores this column
+- SELL tab shows only marked symbols
+- BUY tab excludes marked symbols
 - Leave empty or blank for symbols not being sold
 
 ### Configuration (.env)
