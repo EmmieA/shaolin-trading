@@ -47,6 +47,6 @@ Flow: **Excel → `ExcelMatrixReader` → `OrderBuilder` (validates into pydanti
 - The Schwab token path is hardcoded to `tokens/schwab_token.json` (relative to the working directory); there is no `SCHWAB_TOKEN_PATH` setting.
 - Pydantic v2: field validators don't run for omitted fields, so cross-field required checks (limit/stop price) are a `model_validator` in `src/utils/validator.py`.
 - Safety limits (`MAX_ORDER_VALUE`, `MAX_SHARES_PER_ORDER`, `REQUIRE_CONFIRMATION`) live in `Config`.
-- Docs are in `docs/` (DEVELOPER_SETUP.md, BUILD_INSTRUCTIONS.md, ARCHITECTURE.md are the starting points).
+- Docs are in `docs/`: ARCHITECTURE.md (design decisions), SCHWAB_API.md, SELL_FEATURE.md, EXCEL_FORMAT.md, UI_GUIDE.md, DEVELOPER_SETUP.md (workflow), BUILD_INSTRUCTIONS.md. Update the relevant one when behavior changes.
 - Line endings: `.gitattributes` normalizes everything to LF (`.bat` stays CRLF), so files with CRLF on disk don't show as modified. Shell scripts must stay LF.
 - `.env`, `tokens/`, `data/`, `logs/`, `venv/`, `dist/`, and deployment zips are local artifacts; don't commit them.
