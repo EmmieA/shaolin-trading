@@ -33,6 +33,10 @@ Edge cases:
 
 Example (MSFT marked, Excel ORO=100, IRA=25; Schwab ORO=100, IRA=40): ORO equal, so orders become ORO=100, IRA=40. If Excel ORO were 60 (less), orders stay ORO=60, IRA=25.
 
+## Excluding an account
+
+Unchecking an account's column header on the Sell tab drops that account's orders at submit time, for every symbol. It is a filter only: the ORO logic already ran at load/refresh and is **not** recomputed. Excluding `ORO` (a real account that is also the control signal) removes only ORO's own order; the other accounts still sell in whatever mode (SELL ALL / SELL PARTIAL) ORO's numbers selected. Cancel & Replace only replaces for accounts in the original group (`active_orders_tab.py::cancel_and_replace_group`).
+
 ## Position lookup
 
 `schwab_client.py::get_positions_for_symbol(symbol, account_names) -> {account_name: qty}`
@@ -61,6 +65,8 @@ Example (MSFT marked, Excel ORO=100, IRA=25; Schwab ORO=100, IRA=40): ORO equal,
 - [ ] Cancel & Replace on a SELL PARTIAL group keeps the Excel quantities
 - [ ] Cancel & Replace with ORO Excel above Schwab shows the error and aborts
 - [ ] Expired token / unauthenticated client shows the authentication dialog
+- [ ] Unchecking an account header removes that account from the submit confirmation and from the orders sent; Reload keeps it unchecked
+- [ ] Cancel & Replace does not create an order for an account that was excluded at submit time
 
 ## Not implemented
 

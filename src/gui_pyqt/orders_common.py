@@ -2,13 +2,90 @@
 Shared functionality for order submission tabs (BUY and SELL).
 Contains common table display logic and helper functions.
 """
-from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox, QStyledItemDelegate, QStyle
+from PyQt6.QtCore import Qt, QSize, QRect
 from PyQt6.QtGui import QColor
 from loguru import logger
 from collections import defaultdict
+import qtawesome as qta
 
 from src.gui_pyqt.components import StyledCheckboxItem
+
+
+def filter_orders(orders, enabled_symbols, excluded_accounts=()):
+    """
+    Keep only orders whose symbol is checked AND whose account is not excluded.
+
+    Args:
+        orders: List of Order objects
+        enabled_symbols: Set of symbols checked in the Include column
+        excluded_accounts: Accounts unchecked in the column header
+    """
+    excluded = set(excluded_accounts)
+    return [
+        o for o in orders
+        if o.symbol in enabled_symbols and o.account not in excluded
+    ]
+
+
+class NoFocusRectDelegate(QStyledItemDelegate):
+    """
+    Delegate for the Include checkbox column: never draws the current-cell focus
+    indicator. The checkbox cell has no text, so Qt drew that indicator as a stray
+    dark bar next to the checkbox on the last-clicked row.
+    """
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.state &= ~QStyle.StateFlag.State_HasFocus
+
+
+ACCOUNT_CHECK_ROLE = Qt.ItemDataRole.UserRole  # header item data: True = account included
+
+
+class AccountHeaderView(QHeaderView):
+    """
+    Horizontal header that draws an include/exclude checkbox at the RIGHT edge of
+    account sections. (Qt always draws a header item's icon on the left, so the
+    checkbox is painted here instead.) Sections without ACCOUNT_CHECK_ROLE data are
+    drawn normally.
+    """
+    ICON_SIZE = 22   # px
+    ICON_GAP = 10    # px between the section's right edge and the icon / text
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.setSectionsClickable(True)
+        self.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+
+    def _included(self, logical_index):
+        """True/False for account sections, None for all other sections."""
+        model = self.model()
+        if model is None:
+            return None
+        return model.headerData(logical_index, Qt.Orientation.Horizontal, ACCOUNT_CHECK_ROLE)
+
+    def sectionSizeFromContents(self, logical_index):
+        size = super().sectionSizeFromContents(logical_index)
+        if self._included(logical_index) is not None:
+            size.setWidth(size.width() + self.ICON_SIZE + self.ICON_GAP)
+        return size
+
+    def paintSection(self, painter, rect, logical_index):
+        super().paintSection(painter, rect, logical_index)
+        included = self._included(logical_index)
+        if included is None:
+            return
+        if included:
+            icon = qta.icon('mdi6.checkbox-marked', color='#28a745')
+        else:
+            icon = qta.icon('mdi6.checkbox-blank-outline', color='#6c757d')
+        icon_rect = QRect(
+            rect.right() - self.ICON_GAP - self.ICON_SIZE + 1,
+            rect.top() + (rect.height() - self.ICON_SIZE) // 2,
+            self.ICON_SIZE, self.ICON_SIZE,
+        )
+        icon.paint(painter, icon_rect)
 
 
 class OrderTableManager:
@@ -27,6 +104,13 @@ class OrderTableManager:
         self.table = table
         self.symbol_data = {}  # Organized by symbol
         self.account_names = []  # List of account names
+        self.excluded_accounts = set()  # Accounts unchecked in the column header
+        # Header that draws the account checkboxes on the right; click toggles the account
+        self.table.setHorizontalHeader(AccountHeaderView(self.table))
+        self.table.horizontalHeader().sectionClicked.connect(self.toggle_account_column)
+        # No focus bar on the Include checkbox column
+        self._include_delegate = NoFocusRectDelegate(self.table)
+        self.table.setItemDelegateForColumn(0, self._include_delegate)
     
     def organize_by_symbol(self, all_orders):
         """
@@ -188,8 +272,62 @@ class OrderTableManager:
             if self.table.columnWidth(col) < 90:
                 self.table.setColumnWidth(col, 90)
         
+        # Header checkboxes and dimming for excluded accounts
+        self._refresh_account_headers()
+        
         # Re-enable signals now that table is populated
         self.table.blockSignals(False)
+    
+    # ---- Account exclusion (column header checkboxes) ----
+    
+    def reset_account_exclusions(self):
+        """Re-include every account (used on a fresh load, not on reload)."""
+        self.excluded_accounts = set()
+    
+    def get_excluded_accounts(self):
+        """Excluded accounts that are actually columns in the current table."""
+        return {a for a in self.account_names if a in self.excluded_accounts}
+    
+    def toggle_account_column(self, col: int):
+        """Toggle an account on/off when its column header is clicked."""
+        index = col - 4
+        if index < 0 or index >= len(self.account_names):
+            return  # Not an account column
+        account = self.account_names[index]
+        if account in self.excluded_accounts:
+            self.excluded_accounts.discard(account)
+        else:
+            self.excluded_accounts.add(account)
+        self.table.blockSignals(True)
+        self._refresh_account_headers()
+        self.table.blockSignals(False)
+    
+    def _refresh_account_headers(self):
+        """Update each account header's checkbox state and dim excluded columns."""
+        dim = QColor('#555555')
+        for index, account in enumerate(self.account_names):
+            col = 4 + index
+            excluded = account in self.excluded_accounts
+            # The checkbox itself is painted by AccountHeaderView from this data
+            header_item = QTableWidgetItem(f'  {account}')
+            header_item.setData(ACCOUNT_CHECK_ROLE, not excluded)
+            header_item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            header_item.setToolTip(
+                f"{account}: EXCLUDED from submission (click to include)" if excluded
+                else f"{account}: included (click to exclude this account for every symbol)"
+            )
+            self.table.setHorizontalHeaderItem(col, header_item)
+            
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, col)
+                if item is None:
+                    continue
+                if excluded:
+                    item.setForeground(dim)
+                elif item.text() == "-":
+                    item.setForeground(Qt.GlobalColor.gray)
+                else:
+                    item.setData(Qt.ItemDataRole.ForegroundRole, None)  # Back to default color
     
     def update_price_columns_state(self, order_type: str):
         """
