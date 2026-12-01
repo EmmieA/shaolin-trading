@@ -2,7 +2,7 @@
 Shared functionality for order submission tabs (BUY and SELL).
 Contains common table display logic and helper functions.
 """
-from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox
+from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox, QStyledItemDelegate, QStyle
 from PyQt6.QtCore import Qt, QSize, QRect
 from PyQt6.QtGui import QColor
 from loguru import logger
@@ -26,6 +26,17 @@ def filter_orders(orders, enabled_symbols, excluded_accounts=()):
         o for o in orders
         if o.symbol in enabled_symbols and o.account not in excluded
     ]
+
+
+class NoFocusRectDelegate(QStyledItemDelegate):
+    """
+    Delegate for the Include checkbox column: never draws the current-cell focus
+    indicator. The checkbox cell has no text, so Qt drew that indicator as a stray
+    dark bar next to the checkbox on the last-clicked row.
+    """
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.state &= ~QStyle.StateFlag.State_HasFocus
 
 
 ACCOUNT_CHECK_ROLE = Qt.ItemDataRole.UserRole  # header item data: True = account included
@@ -97,6 +108,9 @@ class OrderTableManager:
         # Header that draws the account checkboxes on the right; click toggles the account
         self.table.setHorizontalHeader(AccountHeaderView(self.table))
         self.table.horizontalHeader().sectionClicked.connect(self.toggle_account_column)
+        # No focus bar on the Include checkbox column
+        self._include_delegate = NoFocusRectDelegate(self.table)
+        self.table.setItemDelegateForColumn(0, self._include_delegate)
     
     def organize_by_symbol(self, all_orders):
         """

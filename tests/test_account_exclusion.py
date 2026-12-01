@@ -119,3 +119,14 @@ def test_account_header_paints_and_reserves_room_for_icon(manager):
     account = hdr.sectionSizeHint(5)
     assert account >= AccountHeaderView.ICON_SIZE + AccountHeaderView.ICON_GAP
     assert plain > 0
+
+
+def test_include_column_never_draws_focus_indicator(manager):
+    from PyQt6.QtWidgets import QStyleOptionViewItem, QStyle
+    delegate = manager.table.itemDelegateForColumn(0)
+    option = QStyleOptionViewItem()
+    option.state |= QStyle.StateFlag.State_HasFocus
+    delegate.initStyleOption(option, manager.table.model().index(0, 0))
+    assert not (option.state & QStyle.StateFlag.State_HasFocus)
+    # other columns keep the default delegate
+    assert manager.table.itemDelegateForColumn(1) is not delegate
