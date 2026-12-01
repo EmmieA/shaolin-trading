@@ -39,6 +39,7 @@ One matrix on one sheet (`EXCEL_SHEET_NAME`, default `TradingInterface`); accoun
 
 - **Buy:** every symbol with quantities, except symbols marked `X`.
 - **Sell:** only marked symbols, with quantities adjusted by the ORO logic.
+- Both tabs let you uncheck an account's column header to leave that account out of the submission (all symbols). This is applied at submit time; nothing in Excel changes.
 
 ## How Excel is opened
 

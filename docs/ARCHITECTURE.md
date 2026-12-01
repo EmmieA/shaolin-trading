@@ -17,10 +17,10 @@ Desktop app: Excel quantities -> review in a PyQt6 tab -> orders to Schwab -> tr
 ## Order flow
 
 1. `buy_tab.py` / `sell_tab.py` load Excel, user edits order type, duration, prices, and ticks symbols.
-2. `submit_orders` sends to Schwab (`SchwabClient.submit_orders`). `PAPER_TRADING=True` simulates instead (`_simulate_orders`) and stores status `SIMULATED`; real submits store `SUBMITTED`.
+2. On submit, only orders whose symbol is checked in the Include column **and** whose account is not unchecked in its column header are kept (`orders_common.py::filter_orders`). The header checkboxes (`OrderTableManager.toggle_account_column`) exclude an account for every symbol; they reset on a fresh Load and persist across Reload. `submit_orders` sends to Schwab (`SchwabClient.submit_orders`). `PAPER_TRADING=True` simulates instead (`_simulate_orders`) and stores status `SIMULATED`; real submits store `SUBMITTED`.
 3. One `batch_id = uuid4()` is generated per submission and saved on every `TrackedOrder` in it.
 4. Active Orders groups by `(symbol, action, batch_id)`, so two submissions of the same symbol stay separate groups. Orders without a `batch_id` (legacy rows) group under `None`.
-5. Cancel & Replace (`active_orders_tab.py::cancel_and_replace_group`): re-reads Excel using the group's selected order type and duration. For SELL it re-applies the ORO logic first (see Design decisions). Replacement orders get a **new** `batch_id` (uuid4) and are linked with `OrderDatabase.mark_replaced(old_id, new_id)`, so a replaced group's history stays under the old batch.
+5. Cancel & Replace (`active_orders_tab.py::cancel_and_replace_group`): re-reads Excel using the group's selected order type and duration. For SELL it re-applies the ORO logic first (see Design decisions). Replacement orders are limited to the accounts that were in the group being replaced, so an account excluded at submit time does not get an order back. Replacement orders get a **new** `batch_id` (uuid4) and are linked with `OrderDatabase.mark_replaced(old_id, new_id)`, so a replaced group's history stays under the old batch.
 
 See `SELL_FEATURE.md` for the SELL rules.
 

@@ -40,6 +40,12 @@ Rules and gotchas:
 
 To add a component: subclass the Qt widget, call `setObjectName`, scope the QSS to `Widget#name`, and put it in `components.py`. Duplicated inline styles in tabs are what the components replaced.
 
+## Order tables (Buy and Sell)
+
+`orders_common.py::OrderTableManager` builds both tables. Columns: Include | Symbol | Buy At | Limit Price | one column per account | Action | Total Shares.
+- **Include** (per row) controls which symbols are submitted.
+- **Account headers** carry a checkbox icon. Click a header to exclude that account for *every* symbol (the column dims and its tooltip says EXCLUDED); click again to include it. Exclusions persist across Reload from Excel (matched by account name) and reset on Load. The submit confirmation lists excluded accounts. Header icons are `mdi6.checkbox-marked` / `checkbox-blank-outline`, drawn in the header item, not a widget.
+
 ## Spacing (`src/gui_pyqt/spacing.py`)
 
 Scale: `SPACING_NONE`=0, `XS`=4, `SM`=8, `MD`=16, `LG`=24, `XL`=32, `XXL`=48 (8px grid).

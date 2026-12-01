@@ -945,6 +945,15 @@ class ActiveOrdersTab(QWidget):
             # Filter to only this symbol (already filtered for SELL above)
             symbol_new_orders = [o for o in new_orders if o.symbol == symbol] if action != "SELL" else new_orders
             
+            # Only replace for accounts that were in the group being replaced. Accounts the
+            # user excluded at submit time (or that were not in the original batch) must not
+            # get new orders just because Excel has quantities for them.
+            original_accounts = {o.account for o in orders}
+            skipped_accounts = sorted({o.account for o in symbol_new_orders} - original_accounts)
+            if skipped_accounts:
+                logger.info(f"Cancel & Replace {symbol} {action}: not replacing for accounts outside the original group: {', '.join(skipped_accounts)}")
+            symbol_new_orders = [o for o in symbol_new_orders if o.account in original_accounts]
+            
             if not symbol_new_orders:
                 QMessageBox.warning(
                     self,

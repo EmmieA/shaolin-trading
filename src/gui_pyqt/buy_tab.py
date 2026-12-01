@@ -17,7 +17,7 @@ from src.database.db import OrderDatabase
 from src.database.models import TrackedOrder, OrderStatus
 from src.gui_pyqt.components import TabTitle, ChipButton, StyledCheckboxItem, StyledConfirmationDialog
 from src.gui_pyqt.spacing import add_vertical_spacer
-from src.gui_pyqt.orders_common import OrderTableManager, apply_order_parameters
+from src.gui_pyqt.orders_common import OrderTableManager, apply_order_parameters, filter_orders
 import qtawesome as qta
 
 
@@ -283,6 +283,7 @@ class BuyTab(QWidget):
                 return
             
             # Organize and display using table manager
+            self.table_manager.reset_account_exclusions()  # Fresh load: all accounts included
             self.table_manager.organize_by_symbol(self.all_orders)
             self.table_manager.display_orders()
             
@@ -476,10 +477,16 @@ class BuyTab(QWidget):
             return
         
         # Filter orders to only include enabled symbols
-        orders_to_submit = [order for order in self.all_orders if order.symbol in enabled_symbols]
+        # (and drop accounts unchecked in the column headers)
+        excluded_accounts = self.table_manager.get_excluded_accounts()
+        orders_to_submit = filter_orders(self.all_orders, enabled_symbols, excluded_accounts)
         
         if not orders_to_submit:
-            QMessageBox.warning(self, "No Orders", "No orders to submit")
+            QMessageBox.warning(
+                self, "No Orders",
+                "No orders to submit. All accounts for the checked symbols are excluded."
+                if excluded_accounts else "No orders to submit"
+            )
             return
         
         # Get current selections from combo boxes (at submit time, not load time!)
@@ -518,13 +525,19 @@ class BuyTab(QWidget):
             return
         
         # Show summary
-        symbol_list = ", ".join(sorted(enabled_symbols))
+        submit_symbols = {o.symbol for o in orders_to_submit}
+        symbol_list = ", ".join(sorted(submit_symbols))
         order_count = len(orders_to_submit)
+        excluded_note = (
+            f"Excluding accounts: {', '.join(sorted(excluded_accounts))}\n\n"
+            if excluded_accounts else ""
+        )
         
         # Confirm submission
         message = (
-            f"Submit {order_count} BUY orders for {len(enabled_symbols)} symbols:\n"
+            f"Submit {order_count} BUY orders for {len(submit_symbols)} symbols:\n"
             f"{symbol_list}\n\n"
+            f"{excluded_note}"
             f"Schwab: {order_count} orders\n\n"
             f"{'⚠️ PAPER TRADING MODE - Orders will be simulated' if Config.PAPER_TRADING else '⚠️ LIVE TRADING - Orders will be executed for real!'}"
         )
