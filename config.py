@@ -50,11 +50,6 @@ class Config:
     SCHWAB_API_SECRET = os.getenv("SCHWAB_API_SECRET", "")
     SCHWAB_CALLBACK_URL = os.getenv("SCHWAB_CALLBACK_URL", "https://localhost:8182")
     
-    # eTrade API Configuration
-    ETRADE_CONSUMER_KEY = os.getenv("ETRADE_CONSUMER_KEY", "")
-    ETRADE_CONSUMER_SECRET = os.getenv("ETRADE_CONSUMER_SECRET", "")
-    ETRADE_SANDBOX = os.getenv("ETRADE_SANDBOX", "True").lower() == "true"
-    
     # Paper trading mode (set to False for live trading)
     PAPER_TRADING = os.getenv("PAPER_TRADING", "True").lower() == "true"
     

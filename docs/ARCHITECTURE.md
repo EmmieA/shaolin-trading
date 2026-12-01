@@ -50,4 +50,4 @@ Replacement quantities must come from the same rules as the original load. Re-re
 - Importing orders placed outside the app
 - Auto-refresh timers and desktop notifications
 - Multi-computer sync (each machine has its own `data/orders.db`; copy the file manually if needed)
-- eTrade: settings exist in `config.py` and API notes in `ETRADE_*.md`, but there is no client code
+- eTrade: attempted and removed (commit `def667b`, 2025-11-21); only Schwab is supported. The earlier client and notes are recoverable from git at `def667b^`.
