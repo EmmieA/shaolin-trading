@@ -1,341 +1,53 @@
-# Architecture Overview
+# Architecture
 
-## System Architecture: Hybrid Database + API Model
+Desktop app: Excel quantities -> review in a PyQt6 tab -> orders to Schwab -> tracked in local SQLite. Anchors are `file::symbol`; the code is the source of truth.
 
-This application uses a **hybrid architecture** combining a local SQLite database with live Schwab API calls. This document explains why this approach is used and how data flows through the system.
+## Components
 
----
+| Piece | Role | Code |
+|---|---|---|
+| Excel reader | Reads the matrix (accounts x symbols) and SELL markers via xlwings | `src/excel_reader_matrix.py` (see `EXCEL_FORMAT.md`) |
+| Order builder / validator | Builds and validates pydantic `Order`s | `src/order_builder.py`, `src/utils/validator.py` |
+| Schwab client | OAuth, order submit/cancel/status, positions, quotes (via `schwab-py`) | `src/schwab_client.py::SchwabClient` |
+| Local DB | Audit trail, replacement chains, batch grouping | `src/database/db.py::OrderDatabase`, `models.py` (`TrackedOrder`, `OrderStatus`) |
+| GUI | Buy, Sell, Active Orders, History, Settings tabs | `src/gui_pyqt/`, wired in `main_window.py` |
 
-## 🏗️ Core Components
+**Source of truth:** Schwab owns order status; the local DB owns grouping, replacement history and what the user intended. Status is synced into the DB on demand: `active_orders_tab.py::refresh(sync_with_schwab=True)` loads active orders from the DB, then calls `SchwabClient.get_order_status` per order. The app only shows orders recorded in its own DB (orders placed elsewhere, e.g. ThinkOrSwim, are not imported).
 
-### 1. **Local SQLite Database** (`data/orders.db`)
-**Purpose**: Application's memory and audit trail
+## Order flow
 
-**Stores**:
-- All orders submitted through this application
-- Replacement chains (order A → order B → order C)
-- Historical records (even after orders are filled/cancelled)
-- User's intended actions and quantities
-- Order details used for implicit grouping by (symbol, action)
+1. `buy_tab.py` / `sell_tab.py` load Excel, user edits order type, duration, prices, and ticks symbols.
+2. `submit_orders` sends to Schwab (`SchwabClient.submit_orders`). `PAPER_TRADING=True` simulates instead (`_simulate_orders`) and stores status `SIMULATED`; real submits store `SUBMITTED`.
+3. One `batch_id = uuid4()` is generated per submission and saved on every `TrackedOrder` in it.
+4. Active Orders groups by `(symbol, action, batch_id)`, so two submissions of the same symbol stay separate groups. Orders without a `batch_id` (legacy rows) group under `None`.
+5. Cancel & Replace (`active_orders_tab.py::cancel_and_replace_group`): re-reads Excel using the group's selected order type and duration. For SELL it re-applies the ORO logic first (see Design decisions). Replacements are linked with `OrderDatabase.mark_replaced(old_id, new_id)`.
 
-**Key Tables**:
-- `orders` - Complete order history with status tracking
+See `GROUPING_METADATA.md` for grouping details and `SELL_FEATURE.md` for the SELL rules.
 
-**Note**: Order grouping is currently done *implicitly* at display time by matching symbol+action. See [GROUPING_METADATA.md](docs/GROUPING_METADATA.md) for details and future enhancements.
+## Database
 
-### 2. **Schwab API** (via `schwab-py` library)
-**Purpose**: Live source of truth for order execution
+Single table `orders` in `data/orders.db` (created automatically if missing; schema in `OrderDatabase._initialize_db`). Columns: `id`, `schwab_order_id`, `account`, `symbol`, `quantity`, `action`, `order_type`, `limit_price`, `stop_price`, `duration`, `status`, `submitted_at`, `filled_at`, `filled_quantity`, `filled_price`, `notes`, `replaced_by`, `replaces`, `batch_id`.
 
-**Provides**:
-- Order submission and cancellation
-- Real-time order status (FILLED, CANCELLED, PARTIALLY_FILLED)
-- Actual fill prices and timestamps
-- Account-level order history
-- Market data and quotes
+- Schema changes are inline migrations run at startup (`_migrate_add_batch_id` is the pattern); there is no migration framework. Run migrations before creating indexes on the new column.
+- `mark_replaced` sets the old row's status to `REPLACED` (not `CANCELLED`) and links both rows via `replaced_by` / `replaces`.
+- `OrderStatus` mixes internal values (`PENDING`, `SUBMITTED`, `SIMULATED`) with Schwab's (`WORKING`, `FILLED`, `PARTIALLY_FILLED`, `CANCELED`/`CANCELLED`, `REJECTED`, ...). Schwab spells it `CANCELED`; both exist, so compare against both.
+- The DB and `tokens/` are git-ignored. Deleting `data/orders.db` is safe for Schwab (orders live there) but loses history, replacement chains and batch grouping.
 
----
+## Design decisions
 
-## 🔄 Data Flow
+### One shared Schwab client
+`main_window.py` creates the only `SchwabClient()` (verified: no other instantiation in `src/`) and passes it to every tab. Tabs must never create a fallback client: each instance has its own in-memory token, and they race on `tokens/schwab_token.json`. A client that refreshed would leave another holding a stale access token, producing 401s that "authenticated" logs do not explain. If a tab has no client it shows an error (for example `sell_tab.py::_apply_oro_logic`) rather than building one.
 
-### **Order Submission Flow**
+### Token lifecycle
+- **Startup** (`SchwabClient.authenticate`): load `tokens/schwab_token.json` with `auth.client_from_token_file(..., asyncio=False)`, then validate with a real call (`get_account_numbers`), because loading does not check that the access token is still valid. On any failure it runs `_manual_token_refresh()` once and reloads. If that fails too, `client` is `None`, `authenticate()` returns `False`, and the user re-authenticates in Settings (refresh tokens last about 7 days; access tokens 30 minutes).
+- **Runtime:** `schwab-py` with `asyncio=False` refreshes and retries on 401 by itself. Do not add manual refresh or 401 interception in API methods: refreshing from the token *file* reuses a refresh token schwab-py already spent and Schwab answers 400 "refresh_token was already used". `_refresh_token_if_needed` is still defined but has no callers (dead code).
+- `Schwab401Error` is still raised in `submit_orders` and the refresh helper and caught in `active_orders_tab.py`; it is not raised from position lookups.
 
-```
-┌─────────────┐
-│ Excel Sheet │ (User's calculated quantities)
-└──────┬──────┘
-       │
-       ▼
-┌─────────────────┐
-│  Submit Orders  │
-│      Tab        │
-└──────┬──────────┘
-       │ User clicks "Submit"
-       ▼
-┌─────────────────┐
-│ Schwab API Call │ ──► POST /orders (for each account)
-└──────┬──────────┘
-       │ Returns: schwab_order_id
-       ▼
-┌─────────────────┐
-│  Local Database │ ──► Save with status: SUBMITTED (or SIMULATED)
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│ Active Orders   │ ──► Display grouped by symbol + action
-│      Tab        │
-└─────────────────┘
-```
+### Cancel & Replace re-applies the ORO logic for SELL
+Replacement quantities must come from the same rules as the original load. Re-reading raw Excel after a SELL ALL load would replace Schwab-derived quantities with the smaller Excel ones. `active_orders_tab.py::_apply_oro_logic_for_symbol` re-queries Schwab positions and applies the same equal / less / greater rules as `sell_tab.py::_apply_oro_logic`. These are **two separate implementations**; change both together (see `SELL_FEATURE.md`).
 
-### **Status Refresh Flow**
-
-```
-┌─────────────────┐
-│ Active Orders   │
-│      Tab        │
-└──────┬──────────┘
-       │ User clicks "Refresh Status" (Phase 2)
-       ▼
-┌─────────────────┐
-│  Local Database │ ──► Load all active orders
-└──────┬──────────┘
-       │ For each order:
-       ▼
-┌─────────────────┐
-│ Schwab API Call │ ──► GET /orders/{schwab_order_id}
-└──────┬──────────┘
-       │ Returns: current status, fill price, fill time
-       ▼
-┌─────────────────┐
-│  Local Database │ ──► Update status, fill_price, filled_at
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│ Active Orders   │ ──► Re-display with updated info
-│      Tab        │
-└─────────────────┘
-```
-
-### **Cancel & Replace Flow**
-
-```
-┌─────────────────┐
-│ Active Orders   │ ──► User selects: "AAPL BUY" group
-│      Tab        │
-└──────┬──────────┘
-       │ User clicks "Cancel & Replace"
-       ▼
-┌─────────────────┐
-│  Excel Sheet    │ ──► Read NEW quantities for AAPL
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│ Confirmation    │ ──► Show: Old (50,30,20) → New (75,45,30)
-│     Dialog      │
-└──────┬──────────┘
-       │ User confirms
-       ▼
-┌─────────────────┐
-│ Schwab API Call │ ──► DELETE /orders/{old_order_id} (3 calls)
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│  Local Database │ ──► Mark old orders: status=CANCELLED, replaced_by=new_id
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│ Schwab API Call │ ──► POST /orders (3 new orders)
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│  Local Database │ ──► Save new orders: status=SUBMITTED, replaces=old_id
-└──────┬──────────┘
-       │
-       ▼
-┌─────────────────┐
-│ Active Orders   │ ──► Refresh display (old group gone, new group appears)
-│      Tab        │
-└─────────────────┘
-```
-
----
-
-## 🎯 Why This Hybrid Approach?
-
-### **Why Not API-Only?**
-❌ **No grouping concept** - Schwab doesn't know about "allocation orders"  
-❌ **Limited history** - Filled orders disappear from active lists  
-❌ **No replacement tracking** - Can't see order A was replaced 5 times  
-❌ **Slower** - Must wait for API on every page load  
-❌ **No audit trail** - Can't prove what you submitted vs. what executed  
-
-### **Why Not Database-Only?**
-❌ **Stale data** - Status might be wrong (order filled but DB says active)  
-❌ **No real execution** - Can't actually place orders!  
-❌ **Missing external orders** - Husband places order in ThinkOrSwim, app doesn't know  
-❌ **No fill prices** - Don't know actual execution price  
-
-### **Why Hybrid? ✅**
-✅ **Fast initial display** - Load from DB instantly  
-✅ **Accurate status** - Sync with Schwab API on demand  
-✅ **Grouping preserved** - Maintain allocation order concept  
-✅ **Complete history** - Track entire lifecycle and replacements  
-✅ **Audit trail** - Know exactly what you submitted and when  
-✅ **Offline capability** - Can view history without API access  
-
----
-
-## 📊 Database Schema
-
-### **orders** Table
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | INTEGER PRIMARY KEY | Internal order ID (auto-increment) |
-| `schwab_order_id` | TEXT | Schwab's order ID (from API response) |
-| `account` | TEXT | Account name (ORO, MAIN, M_IRA) |
-| `symbol` | TEXT | Stock symbol (AAPL, TSLA, etc.) |
-| `quantity` | INTEGER | Number of shares |
-| `action` | TEXT | BUY or SELL |
-| `order_type` | TEXT | MARKET, LIMIT, STOP, STOP_LIMIT |
-| `limit_price` | REAL | Limit price (if applicable) |
-| `stop_price` | REAL | Stop price (if applicable) |
-| `status` | TEXT | PENDING, SUBMITTED, FILLED, CANCELLED, etc. |
-| `submitted_at` | TIMESTAMP | When order was submitted |
-| `filled_at` | TIMESTAMP | When order was filled (NULL if not filled) |
-| `filled_quantity` | INTEGER | How many shares actually filled |
-| `filled_price` | REAL | Actual execution price |
-| `notes` | TEXT | User notes or error messages |
-| `replaced_by` | INTEGER | ID of order that replaced this one (NULL if not replaced) |
-| `replaces` | INTEGER | ID of order this one replaced (NULL if new order) |
-
-### **Replacement Chain Example**
-
-```
-Order 101: AAPL BUY 50 @ MARKET
-    └─ replaced_by: 105
-    
-Order 105: AAPL BUY 75 @ MARKET
-    ├─ replaces: 101
-    └─ replaced_by: 109
-    
-Order 109: AAPL BUY 60 @ MARKET
-    ├─ replaces: 105
-    └─ replaced_by: NULL (current active order)
-```
-
----
-
-## 🚀 Implementation Phases
-
-### **Phase 1: Order Submission & Display** ✅ (Current)
-- [x] Submit orders to database (SIMULATED status for paper trading)
-- [x] Display in Active Orders tab grouped by (symbol, action)
-- [x] Cancel & Replace with Excel refresh
-- [ ] **Next**: Integrate real Schwab API submission
-
-### **Phase 2: API Integration** 🔄 (In Progress)
-- [ ] Authenticate with Schwab API
-- [ ] Submit orders via API → get `schwab_order_id`
-- [ ] Save `schwab_order_id` in database
-- [ ] Cancel orders via API
-- [ ] Handle API errors gracefully
-
-### **Phase 3: Status Synchronization** 📅 (Planned)
-- [ ] Add "Refresh Status" button in Active Orders tab
-- [ ] Query Schwab API for current status
-- [ ] Update local database with latest info
-- [ ] Show real fill prices and times
-- [ ] Handle partially filled orders
-
-### **Phase 4: Advanced Features** 🔮 (Future)
-- [ ] Auto-refresh status every 30 seconds
-- [ ] Desktop notifications on order fills
-- [ ] Import orders placed in ThinkOrSwim
-- [ ] Advanced analytics and reporting
-- [ ] Export order history to Excel
-
----
-
-## 🔐 Data Privacy & Security
-
-### **What's Stored Locally**
-- Order details (symbols, quantities, prices)
-- Account names (NOT account numbers)
-- Timestamps and status
-- **NOT stored**: Credentials, API keys, access tokens
-
-### **What's in `.gitignore`**
-```
-.env                    # API keys and secrets
-token.json              # Schwab access token
-data/                   # Entire database directory
-*.db, *.sqlite          # Any database files
-```
-
-### **What's Committed to Git**
-✅ Source code  
-✅ Configuration templates (`.env.template`)  
-✅ Documentation  
-❌ NO credentials  
-❌ NO personal data  
-❌ NO database files  
-
----
-
-## 🤔 Common Questions
-
-### **Q: What if I place an order in ThinkOrSwim?**
-**A**: Phase 3 will add the ability to import/sync orders from Schwab that weren't placed through this app. For now, the app only tracks orders it submitted.
-
-### **Q: What if my database gets out of sync with Schwab?**
-**A**: The "Refresh Status" button (Phase 3) will query Schwab and update the database. Schwab is always the source of truth for status.
-
-### **Q: Can I delete the database and start fresh?**
-**A**: Yes! Delete `data/orders.db` anytime. A new one will be created automatically. This is safe because Schwab's servers have the real orders.
-
-### **Q: What happens if I lose the database file?**
-**A**: You'll lose your grouping metadata and historical records, but actual orders are safe on Schwab's servers. You can query Schwab API to rebuild the active orders.
-
-### **Q: Why SQLite instead of a server database?**
-**A**: This is a single-user desktop app. SQLite is perfect for this use case - simple, fast, no server needed, and the entire database is a single file.
-
-### **Q: What if multiple computers run this app?**
-**A**: Each computer will have its own database. If you need to sync between computers, you'll need to manually copy the `data/orders.db` file or use a shared folder (Dropbox, OneDrive, etc.). For multi-computer setups, Phase 4 could add cloud sync.
-
----
-
-## 📚 Related Documentation
-
-- **[START_HERE.md](START_HERE.md)** - First-time setup guide
-- **[FIRST_RUN.md](FIRST_RUN.md)** - Initial configuration steps
-- **[README.md](README.md)** - Project overview and features
-- **[GROUPING_METADATA.md](docs/GROUPING_METADATA.md)** - How order grouping works
-- **[SCHWAB_API.md](SCHWAB_API.md)** - API integration details (coming soon)
-
----
-
-## 🛠️ Technical Details
-
-### **Database Connection Management**
-```python
-# Singleton pattern - one connection per app instance
-class OrderDatabase:
-    def __init__(self, db_path: str = "data/orders.db"):
-        self.conn = sqlite3.connect(db_path)
-        self.create_tables()
-```
-
-### **Order Status Lifecycle**
-```
-PENDING ────► SUBMITTED ────► FILLED
-                │
-                ├────────────► PARTIALLY_FILLED ────► FILLED
-                │
-                └────────────► CANCELLED
-                               REJECTED
-                               
-SIMULATED (paper trading only - bypasses API)
-```
-
-### **API Error Handling**
-```python
-try:
-    result = schwab_api.place_order(...)
-    db.add_order(TrackedOrder(..., schwab_order_id=result.order_id))
-except APIException as e:
-    db.add_order(TrackedOrder(..., status=REJECTED, notes=str(e)))
-    logger.error(f"Order rejected: {e}")
-```
-
----
-
-**Last Updated**: November 16, 2025  
-**Version**: 1.0  
-**Status**: Living document - updated as features are implemented
-
+## Out of scope today
+- Importing orders placed outside the app
+- Auto-refresh timers and desktop notifications
+- Multi-computer sync (each machine has its own `data/orders.db`; copy the file manually if needed)
+- eTrade: settings exist in `config.py` and API notes in `ETRADE_*.md`, but there is no client code

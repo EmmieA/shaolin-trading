@@ -45,6 +45,7 @@ Example (MSFT marked, Excel ORO=100, IRA=25; Schwab ORO=100, IRA=40): ORO equal,
 - **SELL tab effectively errors in paper trading.** Positions are all 0, so any marked symbol whose ORO Excel quantity is above 0 triggers the "greater" error. Test the SELL path with live authentication and small quantities, or temporarily accept this limitation. (Derived from reading the code, not run.)
 - **Lookup failures look like zero positions.** A missing account hash, a non-200 response, or an exception for an account is recorded as 0 (logged, not raised). If the ORO lookup fails, the user sees the misleading "cannot sell more than you own" error. Check `logs/` for the real cause.
 - `ORO` is hardcoded in `_apply_oro_logic`; it cannot be configured.
+- **The ORO rules are implemented twice:** `sell_tab.py::_apply_oro_logic` (load/refresh) and `active_orders_tab.py::_apply_oro_logic_for_symbol` (Cancel & Replace on a SELL group). Replacement orders must match the original load, so change both together. Cancel & Replace also aborts if the symbol is no longer marked `X`.
 - The marker column is optional. If `CELL_SELL_MARKER` is unset, no symbol is ever marked, so the SELL tab always reports nothing to sell and the BUY tab excludes nothing.
 
 ## Manual test checklist (live auth; use small quantities)
@@ -56,6 +57,9 @@ Example (MSFT marked, Excel ORO=100, IRA=25; Schwab ORO=100, IRA=40): ORO equal,
 - [ ] Symbol with no ORO row is skipped, others still load
 - [ ] Account held at Schwab but not in Excel is added in SELL ALL mode
 - [ ] Refresh applies the same logic as load
+- [ ] Cancel & Replace on a SELL ALL group keeps the Schwab-derived quantities (not Excel's)
+- [ ] Cancel & Replace on a SELL PARTIAL group keeps the Excel quantities
+- [ ] Cancel & Replace with ORO Excel above Schwab shows the error and aborts
 - [ ] Expired token / unauthenticated client shows the authentication dialog
 
 ## Not implemented
