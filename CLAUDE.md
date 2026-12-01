@@ -26,7 +26,7 @@ cd /mnt/c/Users/<you>/build/shaolin-trading
 - `schwab-py` is pinned (`==1.5.1`) on purpose; upgrade deliberately and re-test auth and order placement.
 - `.env` lives in the Windows build folder (copy `env.template` there), not in the WSL repo.
 - Building the `.exe` needs Windows Python (PyInstaller can't cross-compile). `build.bat` still works from a native Windows shell.
-- No linter is configured. `test_build.py` is a PyInstaller build check that pytest also collects.
+- No linter is configured. `pytest.ini` limits pytest to `tests/`.
 
 ## Architecture
 

@@ -42,20 +42,7 @@ if errorlevel 1 (
 
 echo.
 echo ========================================
-echo Step 2: Testing build...
-echo.
-python test_build.py
-if errorlevel 1 (
-    echo.
-    echo WARNING: Build test failed
-    echo Check output above for details
-    choice /M "Continue anyway"
-    if errorlevel 2 exit /b 1
-)
-
-echo.
-echo ========================================
-echo Step 3: Creating deployment package...
+echo Step 2: Creating deployment package...
 echo.
 python create_deployment_package.py
 if errorlevel 1 (

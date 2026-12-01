@@ -74,7 +74,7 @@ echo ">> Building with PyInstaller"
 
 if [ "$DO_PACKAGE" = 1 ]; then
   echo ">> Creating deployment package"
-  "$VENV_PY" create_deployment_package.py
+  "$VENV_PY" -X utf8 create_deployment_package.py
 fi
 
 echo ">> Done. Output: $DEST/dist/ShaolinTrading/ShaolinTrading.exe"
