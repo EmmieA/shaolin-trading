@@ -2,7 +2,7 @@
 Data validation utilities for order safety.
 """
 from typing import List, Dict, Any, Tuple, Optional, Literal
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from enum import Enum
 
 from config import Config
@@ -35,33 +35,33 @@ class Order(BaseModel):
     current_price: float | None = Field(None, gt=0, description="Current market price from RTD")
     broker: Optional[Literal["SCHWAB"]] = Field(None, description="Broker for this account (auto-detected)")
     
-    @validator('symbol')
+    @field_validator('symbol')
+    @classmethod
     def validate_symbol(cls, v):
         """Ensure symbol is uppercase and alphanumeric."""
         return v.upper().strip()
     
-    @validator('quantity')
+    @field_validator('quantity')
+    @classmethod
     def validate_quantity(cls, v):
         """Check quantity against safety limits."""
         if v > Config.MAX_SHARES_PER_ORDER:
             raise ValueError(f"Quantity {v} exceeds maximum of {Config.MAX_SHARES_PER_ORDER}")
         return v
     
-    @validator('limit_price')
-    def validate_limit_price(cls, v, values):
-        """Ensure limit price is set when order type requires it."""
-        order_type = values.get('order_type')
-        if order_type in [OrderType.LIMIT, OrderType.STOP_LIMIT] and v is None:
-            raise ValueError(f"Limit price required for {order_type} orders")
-        return v
-    
-    @validator('stop_price')
-    def validate_stop_price(cls, v, values):
-        """Ensure stop price is set when order type requires it."""
-        order_type = values.get('order_type')
-        if order_type in [OrderType.STOP, OrderType.STOP_LIMIT] and v is None:
-            raise ValueError(f"Stop price required for {order_type} orders")
-        return v
+    @model_validator(mode='after')
+    def validate_required_prices(self):
+        """Ensure limit/stop prices are set when the order type requires them.
+
+        This must be a model-level validator: field validators don't run when a
+        field is omitted (it just takes its None default), so they can't catch
+        a missing price.
+        """
+        if self.order_type in (OrderType.LIMIT, OrderType.STOP_LIMIT) and self.limit_price is None:
+            raise ValueError(f"Limit price required for {self.order_type.value} orders")
+        if self.order_type in (OrderType.STOP, OrderType.STOP_LIMIT) and self.stop_price is None:
+            raise ValueError(f"Stop price required for {self.order_type.value} orders")
+        return self
     
     def estimated_value(self, current_price: float) -> float:
         """Calculate estimated order value."""
