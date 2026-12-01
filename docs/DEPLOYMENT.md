@@ -21,8 +21,8 @@ This guide covers creating a standalone executable and deploying it to a target 
 **For experienced users:**
 
 ```bash
-# On development machine
-./build.bat
+# On development machine (WSL, from the repo root)
+scripts/build_windows.sh
 
 # Transfer the created ZIP file to target machine
 # Extract and follow INSTALLATION_INSTRUCTIONS.txt inside
@@ -36,48 +36,54 @@ That's it! Read on for detailed steps.
 
 ### Prerequisites
 
-- Python 3.9+ with all dependencies installed (`pip install -r requirements.txt`)
+- Windows with Python 3.14, and WSL with `rsync` (for the WSL workflow)
+- pip able to reach a package index (see `DEVELOPER_SETUP.md` if public PyPI is blocked)
 - Application tested and working locally
-- PyInstaller installed (or let `build.bat` install it)
+
+The executable bundles Python and all libraries, so the **target machine needs no Python, pip or package index**.
 
 ### Build Process
 
-**Option A: Automated (Recommended)**
+**Option A: From WSL (recommended)**
 
 ```bash
-./build.bat
+scripts/build_windows.sh
 ```
 
-This will:
-1. Install PyInstaller if needed
-2. Build the executable
-3. Test the build
-4. Create deployment ZIP with instructions
+This syncs the source to a Windows build folder (`C:\Users\<you>\build\shaolin-trading`), creates the Windows venv, installs requirements, runs the tests, builds the executable and creates the deployment ZIP. Use `--no-install` to skip reinstalling packages and `--no-package` to skip the ZIP.
 
-**Option B: Manual**
+**Option B: Native Windows shell**
 
-```bash
-pyinstaller shaolin_trading.spec
+```bat
+build.bat
+```
+
+or manually, in an activated venv:
+
+```bat
+pyinstaller --noconfirm --clean shaolin_trading.spec
 python create_deployment_package.py
 ```
 
 ### Output
 
-Creates: `ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip`
+Creates `ShaolinTrading_Deployment_YYYYMMDD_HHMMSS.zip` in the Windows build folder.
 
 Contains:
-- `ShaolinTrading.exe` - The application
-- `_internal/` - Bundled dependencies
-- `env.template` - Configuration template
+- `ShaolinTrading/ShaolinTrading.exe` - The application
+- `ShaolinTrading/_internal/` - Bundled dependencies
+- `ShaolinTrading/env.template` - Configuration template
+- `ShaolinTrading/tokens/`, `logs/`, `data/` - Empty runtime folders
 - `INSTALLATION_INSTRUCTIONS.txt` - Setup guide
 - `READ_ME_FIRST.txt` - Quick start
 
 ### Test Before Deploying
 
-1. Navigate to `dist/ShaolinTrading/`
-2. Double-click `ShaolinTrading.exe`
-3. Verify it launches and shows UI
-4. **Don't proceed if this fails**
+1. In the Windows build folder, go to `dist\ShaolinTrading\`
+2. Copy your `.env` next to `ShaolinTrading.exe`
+3. Double-click `ShaolinTrading.exe` and verify it launches and shows the UI
+4. Authenticate with Schwab and submit a paper-trading order. Modules PyInstaller missed often only fail at the first Schwab call.
+5. **Don't proceed if this fails**
 
 ---
 
@@ -120,12 +126,11 @@ Choose your method:
 SCHWAB_API_KEY=your_key_here
 SCHWAB_API_SECRET=your_secret_here
 
-# Excel file path (use forward slashes or double backslashes)
+# Excel file path (use forward slashes; backslashes will not work)
 EXCEL_FILE_PATH=C:/Trading/Portfolio.xlsx
 
-# Sheet names
-EXCEL_SHEET_NAME_BUY=GlobalBuy
-EXCEL_SHEET_NAME_SELL=GlobalSell
+# Sheet name
+EXCEL_SHEET_NAME=TradingInterface
 
 # Cell ranges for matrix format
 CELL_ACCOUNTS=C1:G1
@@ -152,7 +157,7 @@ PAPER_TRADING=True
 ### Step 4: Authenticate
 
 1. Navigate to **Settings** tab
-2. Click **"Re-authenticate with Schwab"**
+2. Click **"Authenticate with Schwab"**
 3. Browser opens for login
 4. Complete Schwab OAuth flow
 5. Paste callback URL when prompted
@@ -160,8 +165,8 @@ PAPER_TRADING=True
 
 ### Step 5: Test with Paper Trading
 
-1. Go to **Orders** tab
-2. Click **"Load BUY Orders"**
+1. Go to the **Buy Orders** tab
+2. Load the orders from Excel
 3. Verify orders appear correctly
 4. Select orders to submit
 5. Click **"Submit Orders"**
@@ -181,10 +186,10 @@ PAPER_TRADING=True
 - [ ] No critical errors
 
 ### Building
-- [ ] Run `build.bat`
+- [ ] Run `scripts/build_windows.sh` (or `build.bat`)
 - [ ] Build completes without errors
 - [ ] ZIP file created
-- [ ] Tested exe in `dist/ShaolinTrading/`
+- [ ] Tested exe in `dist\ShaolinTrading\` (including a Schwab call)
 
 ### Installation
 - [ ] ZIP transferred to target machine
@@ -209,15 +214,13 @@ PAPER_TRADING=True
 
 ### Build Issues
 
-**"PyInstaller not found"**
-```bash
-pip install pyinstaller
-```
+**pip can't reach a package index**
+- Public PyPI is blocked on the restricted network; configure `pip.ini` (see `DEVELOPER_SETUP.md`)
 
-**"Module not found" during build**
-- Ensure all dependencies installed: `pip install -r requirements.txt`
-- Check `shaolin_trading.spec` has required hidden imports
-- Try rebuilding: delete `build/` and `dist/`, run again
+**"Module not found" during build or at runtime**
+- Re-run `scripts/build_windows.sh` to reinstall into the Windows venv
+- Add the module to `hidden_imports` in `shaolin_trading.spec` and rebuild
+- The build script uses `--clean`, so stale `build/` output isn't the cause
 
 **Exe doesn't run on dev machine**
 - Check antivirus isn't blocking
@@ -232,8 +235,7 @@ pip install pyinstaller
 - No typos in setting names
 
 **"Excel file not found"**
-- Use forward slashes: `C:/path/to/file.xlsx`
-- Or double backslashes: `C:\\path\\to\\file.xlsx`
+- Use forward slashes: `C:/path/to/file.xlsx` (backslashes are not unescaped)
 - Verify file exists at that location
 - Excel file must NOT be in OneDrive (file locking issues)
 
@@ -331,7 +333,7 @@ When code changes and you need to redeploy:
 
 ### On Development Machine
 1. Make and test changes
-2. Run `./build.bat`
+2. Run `scripts/build_windows.sh`
 3. Transfer new ZIP to target machine
 
 ### On Target Machine
@@ -353,20 +355,17 @@ When code changes and you need to redeploy:
 
 ### Build Commands
 ```bash
-# Complete build
-./build.bat
+# Complete build, from WSL
+scripts/build_windows.sh
 
-# Manual build
-pyinstaller shaolin_trading.spec
-python create_deployment_package.py
-
-# Test build
-python test_build.py
+# Run from source on Windows, from WSL
+scripts/run_windows.sh
 ```
 
 ### Common Paths
-- **Build output:** `dist/ShaolinTrading/`
-- **Deployment ZIP:** `ShaolinTrading_Deployment_*.zip`
+- **Windows build folder:** `C:\Users\<you>\build\shaolin-trading`
+- **Build output:** `dist\ShaolinTrading\` (in the build folder)
+- **Deployment ZIP:** `ShaolinTrading_Deployment_*.zip` (in the build folder)
 - **Logs:** `logs/shaolin_trading_YYYY-MM-DD.log`
 - **Tokens:** `tokens/schwab_token.json`
 - **Database:** `data/orders.db`

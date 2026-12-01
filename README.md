@@ -26,41 +26,31 @@ Python Application (This project)
 Schwab API (Order execution)
 ```
 
-## Unofficial Schwab API Options
+## Schwab API
 
-Since Schwab discontinued TD Ameritrade's official API and doesn't provide a public API, we have three community options:
-
-1. **schwab-py** (https://github.com/alexgolec/schwab-py)
-   - Most mature and well-documented
-   - Active community
-   - Recommended starting point
-
-2. **Schwabdev** (https://github.com/tylerebowers/Schwabdev)
-   - Lightweight wrapper
-   - Simpler interface
-
-3. **schwab-api** (https://github.com/itsjafer/schwab-api)
-   - Alternative implementation
+Since Schwab discontinued TD Ameritrade's official API and doesn't provide a public trading API for this use, the app uses the community library [schwab-py](https://github.com/alexgolec/schwab-py). It is pinned in `requirements.txt` (currently `1.5.1`); upgrade it deliberately and re-test authentication and order placement.
 
 ## Project Structure
 
 ```
 shaolin-trading/
-├── README.md
+├── main.py                    # Entry point (logging, theme, MainWindow)
+├── config.py                  # Configuration loaded from .env
 ├── requirements.txt
-├── config.py                 # Configuration management
-├── main.py                   # Entry point
+├── env.template               # Copy to .env and fill in
+├── shaolin_trading.spec       # PyInstaller spec
+├── scripts/
+│   ├── build_windows.sh       # Build the Windows .exe from WSL
+│   └── run_windows.sh         # Run from source on Windows, launched from WSL
 ├── src/
-│   ├── excel_reader.py      # Excel integration
-│   ├── order_builder.py     # Construct orders from Excel data
-│   ├── schwab_client.py     # Schwab API wrapper
-│   ├── gui/
-│   │   └── confirmation_dialog.py  # Order review UI
-│   └── utils/
-│       ├── logger.py        # Transaction logging
-│       └── validator.py     # Data validation
-└── tests/
-    └── test_*.py            # Unit tests
+│   ├── excel_reader_matrix.py # Excel integration (xlwings)
+│   ├── order_builder.py       # Construct orders from Excel data
+│   ├── schwab_client.py       # Schwab API wrapper (OAuth, orders)
+│   ├── database/              # SQLite order tracking
+│   ├── gui_pyqt/              # PyQt6 tabs and dialogs
+│   └── utils/                 # Logging and order validation
+├── tests/
+└── docs/                      # Setup, architecture, build and API notes
 ```
 
 ## Features
@@ -86,85 +76,65 @@ shaolin-trading/
 - **Cancel & Replace** - Modify orders quickly
 - **Order History** - Track all executed orders
 
-## Quick Start
+## Development Setup
 
-### 1. Install Dependencies
-```bash
-pip install -r requirements.txt
+The app drives a live Excel instance through `xlwings`, so it **runs on Windows**. Development can still happen in WSL: edit and use git in WSL, and the scripts below sync the source to a native Windows folder and run it with Windows Python.
+
+### Prerequisites
+- Windows with Excel installed
+- Python 3.14 for Windows (`py -3.14`)
+- WSL with `rsync` (for the scripts)
+- Schwab API credentials from https://developer.schwab.com
+
+### 1. Configure pip (only if public PyPI is blocked on your network)
+Point pip at your package index in `%APPDATA%\pip\pip.ini` (kept outside the repo, since it can contain credentials):
+
+```
+[global]
+index-url = https://<user>:<token>@<your-index-host>/simple
 ```
 
-This includes PyQt6, qt-material (Material Design), QtAwesome (Font Awesome icons), xlwings, schwab-py, and all other dependencies.
+### 2. Build the environment
+From the repo root in WSL:
 
-### 2. Set Up Credentials
-1. Copy `env.template` to `.env`
-2. Get Schwab API credentials from https://developer.schwab.com
-3. Edit `.env` and add your `SCHWAB_API_KEY` and `SCHWAB_API_SECRET`
-
-### 3. Test Authentication
 ```bash
-python verify_schwab_auth.py
+scripts/build_windows.sh
 ```
 
-This will guide you through OAuth login (work fast - codes expire quickly!)
+This syncs the source to `C:\Users\<you>\build\shaolin-trading` (override with `WIN_BUILD_DIR`), creates a Windows venv there, installs `requirements.txt`, runs the tests, builds the PyInstaller executable and creates the deployment ZIP. Use `--no-install` once the venv exists, and `--no-package` to skip the ZIP.
 
-### 4. Configure Excel Integration
-Edit `.env` to point to your Excel file and cell ranges.
-See **[EXCEL_MATRIX_FORMAT.md](EXCEL_MATRIX_FORMAT.md)** for matrix layout details.
+### 3. Set up credentials and Excel
+In the Windows build folder, copy `env.template` to `.env` and fill it in (`SCHWAB_API_KEY`, `SCHWAB_API_SECRET`, `EXCEL_FILE_PATH`, the `CELL_*` ranges and your `ACCOUNT_HASH_*` entries). Use forward slashes in `EXCEL_FILE_PATH`. See [docs/EXCEL_FORMAT.md](docs/EXCEL_FORMAT.md) for the matrix layout.
 
-### 5. Test Excel Reading
+`.env`, `tokens/`, `data/` and `logs/` live in the Windows folder and are never overwritten by the scripts.
+
+### 4. Run from source
 ```bash
-python verify_excel_config.py
+scripts/run_windows.sh
 ```
 
-### 6. Launch the Application
+This re-syncs the source and launches `main.py` with the Windows venv. Keep `PAPER_TRADING=True` while testing. The first launch needs a Schwab OAuth login, and Schwab refresh tokens expire after about 7 days.
+
+### 5. Run the tests
 ```bash
-python main.py
+cd /mnt/c/Users/<you>/build/shaolin-trading && ./venv/Scripts/python.exe -m pytest
 ```
 
-See **[START_PYQT.md](START_PYQT.md)** for detailed usage guide!
-
-### 7. Customize UI (Optional)
-Want to change themes or styling?
-- **Change themes**: See **[THEMES.md](THEMES.md)** for 18+ Material Design options
-- **Custom styling**: See **[STYLING_GUIDE.md](STYLING_GUIDE.md)** for fonts, colors, and more
-- **Spacing system**: See **[SPACING_GUIDE.md](SPACING_GUIDE.md)** for consistent padding and margins
-- **Reusable components**: See **[COMPONENTS_GUIDE.md](COMPONENTS_GUIDE.md)** for DRY component patterns
-- **Icons**: See **[ICONS_GUIDE.md](ICONS_GUIDE.md)** for 10,000+ Font Awesome icons
+### 6. Customize UI (Optional)
+- **Custom styling**: [docs/STYLING_GUIDE.md](docs/STYLING_GUIDE.md)
+- **Spacing system**: [docs/SPACING_GUIDE.md](docs/SPACING_GUIDE.md)
+- **Reusable components**: [docs/COMPONENTS_GUIDE.md](docs/COMPONENTS_GUIDE.md)
+- **Icons**: [docs/ICONS_GUIDE.md](docs/ICONS_GUIDE.md)
 
 ## Deployment & Installation
 
 ### For End Users
+If you received this application as a standalone executable, follow `INSTALLATION_INSTRUCTIONS.txt` inside the ZIP file. No Python installation is required, only Excel and your own `.env`.
 
-If you received this application as a standalone executable:
-- Follow the instructions in `INSTALLATION_INSTRUCTIONS.txt` inside the ZIP file
-- No Python installation required!
+### For Developers
+`scripts/build_windows.sh` produces `dist/ShaolinTrading/ShaolinTrading.exe` and a deployment ZIP in the Windows build folder. Copy the ZIP to the target machine. Test the built `.exe` as well as running from source, because PyInstaller can miss modules that only load at runtime (for example, on the first Schwab call).
 
-### For Developers - Deploying to Other Machines
-
-**Quick Start:** See [QUICK_BUILD_GUIDE.md](QUICK_BUILD_GUIDE.md)
-
-**Complete Guide:** See [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)
-
-Build a standalone Windows executable:
-```bash
-build.bat
-```
-
-This creates a deployment package ready to transfer to any Windows computer.
-
-## Development Status
-
-🚧 **IN DEVELOPMENT** - Always test in paper trading mode first!
-
-## Roadmap
-
-- [ ] Set up project structure
-- [ ] Implement Excel reader
-- [ ] Create confirmation GUI
-- [ ] Integrate Schwab API
-- [ ] Add logging and validation
-- [ ] Test with paper trading
-- [ ] Live trading deployment
+See [docs/BUILD_INSTRUCTIONS.md](docs/BUILD_INSTRUCTIONS.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for more detail. `build.bat` still works from a native Windows shell.
 
 ## Important Notes
 
@@ -174,5 +144,5 @@ This creates a deployment package ready to transfer to any Windows computer.
 - Require specific authentication methods
 - Not be endorsed by Charles Schwab
 
-Always test thoroughly with small amounts or paper trading first.
+⚠️ **This app places real orders.** Always test in paper trading mode (`PAPER_TRADING=True`) first, then with small amounts.
 

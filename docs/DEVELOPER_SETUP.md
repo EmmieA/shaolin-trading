@@ -1,71 +1,77 @@
 # Developer Setup Guide
 
-Complete setup instructions for running the Shaolin Trading application in development mode.
+Setup instructions for developing and running the Shaolin Trading application.
+
+The app drives a live Excel instance through `xlwings`, so it **runs on Windows**. Development happens in **WSL**: you edit code and use git there, and helper scripts sync the source to a native Windows folder and run it with Windows Python.
 
 ---
 
 ## 📋 Prerequisites
 
-- **Python 3.9+** installed
-- **Excel** installed (required for xlwings)
-- **Schwab API credentials** (get from developer.schwab.com)
-- **Git** (optional, for cloning)
+- **Windows** with **Excel** installed (required for xlwings)
+- **Python 3.14 for Windows** (`py -3.14`)
+- **WSL** with `rsync` installed
+- **Schwab API credentials** (from developer.schwab.com)
+- **Git**
+
+---
+
+## 🧭 How the Workflow Fits Together
+
+```
+WSL repo (edit, git)  ──scripts/*.sh──►  C:\Users\<you>\build\shaolin-trading  (Windows Python venv)
+```
+
+- Source of truth is the WSL repo. Never edit the build folder's code.
+- The build folder holds the Windows venv and your runtime files: `.env`, `tokens/`, `data/`, `logs/`. The scripts never overwrite or delete these.
+- Override the build folder with `WIN_BUILD_DIR` (a WSL path, default `/mnt/c/Users/$USER/build/shaolin-trading`).
 
 ---
 
 ## 🚀 Initial Setup
 
-### Step 1: Virtual Environment
+### Step 1: Point pip at your package index (only if needed)
 
-**Create virtual environment** (one time only):
+If public PyPI is blocked on your network, create `%APPDATA%\pip\pip.ini` (outside the repo, since it can contain credentials):
 
-```bash
-python -m venv venv
+```
+[global]
+index-url = https://<user>:<token>@<your-index-host>/simple
 ```
 
-**Activate virtual environment:**
+Escape an `@` in the username as `%40`. Check it with `py -3.14 -m pip config list`.
+
+### Step 2: Build the environment
+
+From the repo root in WSL:
 
 ```bash
-# Git Bash (Windows):
-source venv/Scripts/activate
-
-# CMD (Windows):
-venv\Scripts\activate.bat
-
-# PowerShell (Windows):
-venv\Scripts\Activate.ps1
-
-# Linux/Mac:
-source venv/bin/activate
+scripts/build_windows.sh
 ```
 
-💡 You'll see `(venv)` appear in your terminal when activated.
+The first run creates the Windows venv, installs `requirements.txt`, runs the tests, builds the PyInstaller executable and creates the deployment ZIP. It stops early with a clear message if pip has no index configured.
 
-⚠️ **Important:** You need to activate the virtual environment **every time** you open a new terminal!
+Later runs: `--no-install` skips the install, `--no-package` skips the ZIP.
 
-### Step 2: Install Dependencies
+### Step 3: Create the configuration file
 
-```bash
+In the Windows build folder, copy the template (it is synced there) and edit it:
+
+```powershell
+cd C:\Users\<you>\build\shaolin-trading
+copy env.template .env
+notepad .env
+```
+
+### Native Windows alternative
+
+If you work in a Windows shell instead of WSL:
+
+```powershell
+py -3.14 -m venv venv
+venv\Scripts\activate
 pip install -r requirements.txt
-```
-
-This installs:
-- PyQt6 (GUI framework)
-- schwab-py (Schwab API client)
-- xlwings (Excel integration)
-- loguru (logging)
-- python-dotenv (configuration)
-- pydantic (data validation)
-- Other utilities
-
-### Step 3: Create Configuration File
-
-```bash
-# Copy the template
-cp env.template .env
-
-# Edit with your settings
-# Use any text editor (VSCode, Notepad++, etc.)
+python main.py
 ```
 
 ---
@@ -87,12 +93,11 @@ SCHWAB_CALLBACK_URL=https://localhost:8182
 ### Excel File Configuration
 
 ```env
-# File path (use forward slashes)
+# File path (use forward slashes; backslashes are NOT unescaped and will fail)
 EXCEL_FILE_PATH=C:/path/to/Portfolio.xlsx
 
-# Sheet names
-EXCEL_SHEET_NAME_BUY=GlobalBuy
-EXCEL_SHEET_NAME_SELL=GlobalSell
+# Sheet name (optionally override per side with EXCEL_SHEET_NAME_BUY / EXCEL_SHEET_NAME_SELL)
+EXCEL_SHEET_NAME=TradingInterface
 
 # Cell ranges for matrix format
 CELL_ACCOUNTS=C1:G1          # Account names in row 1
@@ -114,10 +119,12 @@ PAPER_TRADING=True
 
 ## 🔐 Authentication Setup
 
-### Run Authentication Test
+### Run the authentication script
 
-```bash
-python verify_schwab_auth.py
+Run it from PowerShell in the build folder (it is interactive):
+
+```powershell
+venv\Scripts\python.exe verify_schwab_auth.py
 ```
 
 **What happens:**
@@ -126,91 +133,77 @@ python verify_schwab_auth.py
 2. Authorize the app → Click "Allow"
 3. Browser shows error page → **This is normal!**
 4. Copy entire URL from browser address bar
-5. Paste it back in the terminal
+5. Paste it back in the terminal (work fast - codes expire quickly)
 6. Done! You'll see your accounts listed
 
-**Expected output:**
+You can also authenticate from the app: **Settings** tab → **Authenticate with Schwab**.
 
-```
-✓ Successfully connected to Schwab API!
-
-Found 3 account(s):
-
-  1. Account: ****1234
-     Hash: ABC123...
-
-  2. Account: ****5678
-     Hash: DEF456...
-```
+The token is saved to `tokens/schwab_token.json` in the build folder. Access tokens refresh automatically every 30 minutes; the refresh token lasts about 7 days, after which you must authenticate again.
 
 ### Add Account Hashes
 
-Copy the hashes from the output and add to `.env`:
+Run `get_account_hashes.py` (same way) after authenticating, then add the hashes to `.env`:
 
 ```env
-# Use names that match your Excel file
+# Names must match the account headers in your Excel file
 ACCOUNT_HASH_ORO=hash_from_auth_test
 ACCOUNT_HASH_MAIN=another_hash
 ACCOUNT_HASH_MIRA=third_hash
 ```
 
-**What you get:**
-- ✅ Schwab API working
-- ✅ Authentication token saved (`tokens/schwab_token.json`)
-- ✅ Account hashes configured
-- ✅ Ready to run
-
 ---
 
 ## 🎯 Running the Application
 
-### Launch GUI
+### From source (day-to-day development)
+
+From the repo root in WSL:
 
 ```bash
-python main.py
+scripts/run_windows.sh
 ```
 
-The PyQt6 application opens with tabs:
-- **Submit Orders** - Load from Excel and submit
+This re-syncs the source and launches `main.py` with the Windows venv. The window opens on Windows; the terminal stays attached until you close it. Tracebacks print to the terminal and everything is logged to `logs/` in the build folder.
+
+### Built executable
+
+`scripts/build_windows.sh` produces `dist\ShaolinTrading\ShaolinTrading.exe` in the build folder. Test the `.exe` as well as running from source: PyInstaller can miss modules that only load at runtime (for example on the first Schwab call). Put a `.env` next to the `.exe` first.
+
+### Tabs
+
+- **Buy Orders / Sell Orders** - Load from Excel, review and submit
 - **Active Orders** - Monitor pending orders
 - **History** - View past orders
 - **Settings** - Configuration and authentication
 
 ### Basic Workflow
 
-1. **Load Orders:**
-   - Click "Load BUY Orders" or "Load SELL Orders"
-   - Orders populate from Excel
-
-2. **Review:**
-   - Check symbols, quantities, accounts
-   - Uncheck any orders you don't want to submit
-
-3. **Submit:**
-   - Click "Submit Orders"
-   - Review confirmation dialog
-   - Confirm (paper trading mode won't place real orders)
-
-4. **Monitor:**
-   - Check History tab for submitted orders
-   - Review logs in `logs/` folder
+1. **Load Orders:** open the Buy Orders or Sell Orders tab; orders populate from Excel
+2. **Review:** check symbols, quantities, accounts; uncheck anything you don't want to submit
+3. **Submit:** review the confirmation dialog and confirm (paper trading mode won't place real orders)
+4. **Monitor:** check Active Orders and History; review `logs/` for errors
 
 ---
 
 ## 🧪 Testing
 
-### Verify Configuration
+### Unit tests
 
 ```bash
-# Test Excel configuration
-python verify_excel_config.py
-
-# Test account mapping
-python verify_account_mapping.py
-
-# Test Schwab authentication
-python verify_schwab_auth.py
+cd /mnt/c/Users/<you>/build/shaolin-trading
+./venv/Scripts/python.exe -m pytest
 ```
+
+`scripts/build_windows.sh` also runs them. Run `scripts/run_windows.sh` (or the build script) first so the build folder has your latest code.
+
+### Verify configuration
+
+```powershell
+venv\Scripts\python.exe verify_excel_config.py     # Excel configuration
+venv\Scripts\python.exe verify_schwab_auth.py      # Schwab authentication
+```
+
+To check account mappings, use **Settings** → **Test Account Mappings**.
 
 ### Paper Trading Mode
 
@@ -219,7 +212,7 @@ python verify_schwab_auth.py
 1. Ensure `.env` has `PAPER_TRADING=True`
 2. Load orders from Excel
 3. Submit orders
-4. Verify they appear in History tab
+4. Verify they appear in the History tab
 5. Check logs for any errors
 
 **No real orders are placed in paper trading mode!**
@@ -228,12 +221,11 @@ python verify_schwab_auth.py
 
 ⚠️ **Only after extensive testing!**
 
-1. Close application
-2. Edit `.env`: Set `PAPER_TRADING=False`
-3. Restart application
-4. Verify "LIVE TRADING MODE" warning in logs
+1. Close the application
+2. Edit `.env`: set `PAPER_TRADING=False`
+3. Restart the application
+4. Verify the live trading warning in the logs
 5. Start with small quantities
-6. Build confidence gradually
 
 ---
 
@@ -242,128 +234,78 @@ python verify_schwab_auth.py
 ```
 shaolin-trading/
 ├── main.py                      # Application entry point
-├── config.py                    # Configuration management
+├── config.py                    # Configuration (reads .env)
 ├── requirements.txt             # Python dependencies
-├── .env                         # Your configuration (not in git)
 ├── env.template                 # Configuration template
+├── shaolin_trading.spec         # PyInstaller spec
+├── scripts/
+│   ├── build_windows.sh         # Build the .exe from WSL
+│   └── run_windows.sh           # Run from source on Windows, from WSL
 ├── src/
-│   ├── schwab_client.py        # Schwab API client
-│   ├── excel_reader_matrix.py  # Excel integration
-│   ├── order_builder.py        # Order construction
-│   ├── gui_pyqt/               # GUI components
-│   │   ├── main_window.py
-│   │   ├── orders_tab.py
-│   │   ├── active_orders_tab.py
-│   │   ├── history_tab.py
-│   │   └── settings_tab.py
-│   └── database/               # Order tracking
-│       ├── db.py
-│       └── models.py
-├── logs/                        # Application logs
-├── tokens/                      # OAuth tokens
-└── data/                        # Order database
+│   ├── schwab_client.py         # Schwab API client
+│   ├── excel_reader_matrix.py   # Excel integration
+│   ├── order_builder.py         # Order construction
+│   ├── gui_pyqt/                # GUI (buy/sell/active/history/settings tabs)
+│   ├── database/                # Order tracking (SQLite)
+│   └── utils/                   # Logging and order validation
+└── tests/
 ```
+
+Runtime files (`.env`, `tokens/`, `data/`, `logs/`, `venv/`) live in the Windows build folder, not in the repo.
 
 ---
 
 ## 🛠️ Common Commands
 
 ```bash
-# Activate virtual environment (do every time)
-source venv/Scripts/activate
-
-# Run application
-python main.py
-
-# Run tests
-python verify_schwab_auth.py
-python verify_excel_config.py
-
-# Deactivate virtual environment
-deactivate
-
-# Update dependencies
-pip install -r requirements.txt --upgrade
+scripts/run_windows.sh                    # Run from source
+scripts/build_windows.sh                  # Full build (install, test, exe, zip)
+scripts/build_windows.sh --no-install     # Rebuild without reinstalling packages
+scripts/build_windows.sh --no-package     # Skip creating the ZIP
 ```
+
+To update dependencies, edit `requirements.txt` and run `scripts/build_windows.sh`. `schwab-py` is pinned on purpose: upgrade it deliberately and re-test authentication and order placement.
 
 ---
 
 ## 🐛 Troubleshooting
 
+### Build script says pip has no index-url
+- Public PyPI is blocked on the restricted network. Complete Step 1.
+
 ### "Configuration incomplete"
-- Check `.env` file exists (not `env.template`)
-- Verify all required fields filled
-- Check for typos in variable names
+- Check `.env` exists in the **build folder** (not `env.template`)
+- Check `EXCEL_FILE_PATH` uses forward slashes and the file exists
+- Verify all required fields are filled and variable names are spelled correctly
 
 ### "Excel file not found"
 - Use forward slashes: `C:/path/to/file.xlsx`
-- Verify file exists at that location
-- Don't keep file in OneDrive (file locking issues)
+- Verify the file exists at that location on this machine
+- Don't keep the file in OneDrive (file locking issues)
 
 ### "Can't authenticate with Schwab"
-- Verify API key and secret correct
-- Complete OAuth flow quickly
-- Check internet connection
-- Delete old token and re-authenticate
+- Verify API key and secret are correct
+- Complete the OAuth flow quickly
+- Delete `tokens/schwab_token.json` and authenticate again
 
 ### "Module not found" errors
-- Activate virtual environment first
-- Run `pip install -r requirements.txt`
-- Check you're in project directory
+- Run `scripts/build_windows.sh` to (re)install into the Windows venv
+- Run from the build folder with `venv\Scripts\python.exe`, not the system Python
 
 ### Application won't start
-- Check PyQt6 installed: `python -c "import PyQt6; print('OK')"`
 - Verify Excel is installed
-- Review logs in `logs/` folder
+- Review `logs/` in the build folder
 - Try running as Administrator
 
 ### Token refresh issues
-- Token auto-refreshes every 30 minutes
-- Refresh token lasts 7 days
-- If expired, re-authenticate in Settings tab
+- Access tokens refresh every 30 minutes; the refresh token lasts about 7 days
+- If expired, re-authenticate in the Settings tab
 
 ---
 
 ## 📚 Additional Documentation
 
+- **Build:** `BUILD_INSTRUCTIONS.md`
+- **Deployment:** `DEPLOYMENT.md`
 - **Excel Setup:** `EXCEL_FORMAT.md`
-- **Deployment:** `DEPLOYMENT.md` 
 - **Components:** `COMPONENTS_GUIDE.md`
-- **Credentials:** `CREDENTIAL_SETUP.md`
-
----
-
-## 🎓 Next Steps
-
-After successful setup:
-
-1. **Test thoroughly** in paper trading mode
-2. **Review logs** after each action
-3. **Understand the workflow** before going live
-4. **Start small** with live orders
-5. **Monitor execution** closely
-
-For deployment to another machine, see `DEPLOYMENT.md`.
-
----
-
-## 💡 Pro Tips
-
-- Always activate the virtual environment first
-- Keep backups of your Excel file
-- Review confirmation dialogs carefully
-- Check logs regularly for warnings
-- Test new features in paper trading mode
-- Update dependencies periodically
-
----
-
-**Ready to run:**
-
-```bash
-source venv/Scripts/activate
-python main.py
-```
-
-Good luck! 🚀
-
