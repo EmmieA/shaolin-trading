@@ -308,4 +308,4 @@ To update dependencies, edit `requirements.txt` and run `scripts/build_windows.s
 - **Build:** `BUILD_INSTRUCTIONS.md`
 - **Deployment:** `DEPLOYMENT.md`
 - **Excel Setup:** `EXCEL_FORMAT.md`
-- **Components:** `COMPONENTS_GUIDE.md`
+- **UI (theme, components, spacing, icons):** `UI_GUIDE.md`

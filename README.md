@@ -121,10 +121,7 @@ cd /mnt/c/Users/<you>/build/shaolin-trading && ./venv/Scripts/python.exe -m pyte
 ```
 
 ### 6. Customize UI (Optional)
-- **Custom styling**: [docs/STYLING_GUIDE.md](docs/STYLING_GUIDE.md)
-- **Spacing system**: [docs/SPACING_GUIDE.md](docs/SPACING_GUIDE.md)
-- **Reusable components**: [docs/COMPONENTS_GUIDE.md](docs/COMPONENTS_GUIDE.md)
-- **Icons**: [docs/ICONS_GUIDE.md](docs/ICONS_GUIDE.md)
+See [docs/UI_GUIDE.md](docs/UI_GUIDE.md) for the theme, reusable components, spacing and icons.
 
 ## Deployment & Installation
 

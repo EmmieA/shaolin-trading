@@ -38,7 +38,7 @@ Flow: **Excel → `ExcelMatrixReader` → `OrderBuilder` (validates into pydanti
 - `src/schwab_client.py`: OAuth (token stored in `tokens/schwab_token.json`, manual refresh logic, `Schwab401Error`), order spec building, `_simulate_orders` for paper trading, cancel/status/positions/quotes. Accounts are referenced by name and mapped to Schwab account hashes.
 - `src/database/`: `OrderDatabase` (sqlite3, inline migrations such as `_migrate_add_batch_id`) and `TrackedOrder`/`OrderStatus` models. Statuses mix internal values (SUBMITTED, SIMULATED) with Schwab's (WORKING, FILLED, CANCELED/CANCELLED, REPLACED...). Replaced orders are chained via `mark_replaced`.
 - Active Orders groups orders by `batch_id` (older docs describe implicit grouping by symbol+action; `docs/GROUPING_METADATA.md`). Local DB is the audit trail; Schwab is the source of truth for status, synced on refresh.
-- `src/gui_pyqt/orders_common.py`, `components.py`, `spacing.py` hold shared widgets and spacing constants used by the tabs (see `docs/COMPONENTS_GUIDE.md`, `docs/SPACING_GUIDE.md`).
+- `src/gui_pyqt/orders_common.py`, `components.py`, `spacing.py` hold shared widgets and spacing constants used by the tabs (see `docs/UI_GUIDE.md`).
 - eTrade settings exist in `config.py` and `docs/ETRADE_*.md`, but no eTrade client code is in `src/`; `Order` only accepts `SCHWAB` as a broker.
 
 ## Gotchas
