@@ -91,7 +91,7 @@ class TrackedOrder:
 
 ### **When Submitting Orders**
 ```python
-# In orders_tab.py, submit_orders method
+# In buy_tab.py and sell_tab.py, submit_orders method
 import uuid
 
 # Generate a unique ID for this submission batch

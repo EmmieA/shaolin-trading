@@ -353,7 +353,7 @@ title.setObjectName("tabTitle")  # Gets the global style
 ### Before (Repetitive):
 
 ```python
-# orders_tab.py
+# buy_tab.py
 header = QLabel("<h2>Submit Orders</h2>")
 header.setStyleSheet("font-size: 18pt; font-weight: 600; padding-bottom: 24px;")
 
@@ -371,7 +371,7 @@ header.setStyleSheet("font-size: 18pt; font-weight: 600; padding-bottom: 24px;")
 ```python
 from src.gui_pyqt.components import TabTitle
 
-# orders_tab.py
+# buy_tab.py
 header = TabTitle("Submit Orders from Excel")
 
 # active_orders_tab.py
