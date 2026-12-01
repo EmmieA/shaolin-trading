@@ -42,7 +42,7 @@ One matrix on one sheet (`EXCEL_SHEET_NAME`, default `TradingInterface`); accoun
 
 ## How Excel is opened
 
-Each `read_order_data` call starts a new hidden Excel instance (`xw.App(visible=False)`), opens the workbook, reads, then closes the workbook and quits that instance, even on error. Started Excel process ids are tracked and `ExcelMatrixReader.cleanup_excel_instances()` runs when the main window closes. `get_account_order` / `get_symbol_order` (used by Active Orders for display order) reuse an already-running Excel instance when the workbook is open. Whether reading works while you have the workbook open in your own Excel session was not verified; earlier notes advised closing it.
+Each `read_order_data` call starts a new hidden Excel instance (`xw.App(visible=False)`), opens the workbook, reads, then closes the workbook and quits that instance, even on error. Started Excel process ids are tracked and `ExcelMatrixReader.cleanup_excel_instances()` runs when the main window closes. `get_account_order` / `get_symbol_order` (used by Active Orders for display order) reuse an already-running Excel instance when the workbook is open. **The workbook is meant to stay open in your own Excel session**, and this works: the built `.exe` was tested reading it while open, and editing a value then using the Buy tab's reload picked up the change. Don't close the workbook before loading. (Whether unsaved edits are visible to the read was not checked.)
 
 `read_order_data_static` (openpyxl, no Excel needed) exists but nothing calls it, and it does not read the SELL marker column.
 
@@ -56,4 +56,4 @@ Earlier notes warned against keeping the workbook in OneDrive because sync locks
 | "Excel data validation failed ... Quantity must be positive" | A fractional quantity under 0.5 (see above); also non-numeric symbol/account issues named in the message |
 | No orders / empty tab | Wrong sheet name; ranges don't point at the data; all quantities are 0 or errors; on the Sell tab, no `X` markers |
 | Some symbols or accounts missing | Range sizes don't match, blank header or symbol cells, or the account header doesn't match its `ACCOUNT_HASH_` name |
-| Failed to open Excel | File locked or open elsewhere; check `logs/` |
+| Failed to open Excel | Something other than your own Excel session is locking the file (sync client, another program); the workbook being open in Excel is normal. Check `logs/` |

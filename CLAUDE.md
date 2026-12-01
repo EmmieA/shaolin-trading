@@ -43,6 +43,7 @@ Flow: **Excel → `ExcelMatrixReader` → `OrderBuilder` (validates into pydanti
 
 ## Gotchas
 
+- The workbook is designed to stay open in the user's Excel while the app runs; each read spawns a hidden Excel instance (`ExcelMatrixReader`) and never requires closing the file. Don't tell the user to close it.
 - Excel layout is a matrix format described in `docs/EXCEL_FORMAT.md`; cell ranges come from `CELL_*` env vars. `EXCEL_FILE_PATH` must use forward slashes: `.env` values aren't unescaped, so backslashes (including doubled ones) fail the existence check at startup with "Configuration incomplete".
 - The Schwab token path is hardcoded to `tokens/schwab_token.json` (relative to the working directory); there is no `SCHWAB_TOKEN_PATH` setting.
 - Pydantic v2: field validators don't run for omitted fields, so cross-field required checks (limit/stop price) are a `model_validator` in `src/utils/validator.py`.

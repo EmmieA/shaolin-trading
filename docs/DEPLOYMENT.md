@@ -43,14 +43,14 @@ ShaolinTrading_Package/
 - [ ] `scripts/build_windows.sh` completes (tests pass, ZIP created)
 - [ ] The built `.exe` launches with a `.env` beside it and authenticates
 - [ ] A paper order submits and appears in History
-- [ ] Excel loads orders from the built `.exe` (checks the xlwings caveat in `DEVELOPER_SETUP.md`)
+- [ ] Excel loads orders from the built `.exe` with the workbook open in Excel, and a changed value shows up after reloading (passed on the dev machine; repeat on the target)
 - [ ] Extracted on the target; `.env` created; authenticated; paper order works there
 
 ## Troubleshooting (target)
 
 - **"Configuration incomplete":** `.env` is missing or named `env.template`/`.env.txt`, or `EXCEL_FILE_PATH` is wrong (forward slashes, file exists).
 - **Won't start:** SmartScreen block; Excel not installed; read `logs\shaolin_trading_YYYY-MM-DD.log`; also `startup_diagnostic.txt` next to the exe (written on every start, shows the paths the app resolved).
-- **Excel errors / orders won't load:** workbook in OneDrive (locking), open elsewhere, or ranges don't match the sheet.
+- **Excel errors / orders won't load:** workbook in OneDrive (locking), locked by another program, or ranges don't match the sheet. Having the workbook open in Excel is expected and fine.
 - **401 or "re-authenticate":** refresh token expired (about 7 days); authenticate again in Settings.
 
 Going live: set `PAPER_TRADING=False`, restart, confirm the LIVE TRADING warning in the log, start small. Never copy `.env`, `tokens\` or `data\` into a shared ZIP or the repo.

@@ -65,7 +65,7 @@ Output in the build folder: `dist\ShaolinTrading\ShaolinTrading.exe` and `Shaoli
 
 - A successful build does not prove the app works. Test the `.exe` itself: copy `.env` next to it, launch it, authenticate, and place a paper order. Modules PyInstaller missed typically fail only at the first Schwab call.
 - Missing module at runtime: add it to `hidden_imports` in `shaolin_trading.spec` and rebuild.
-- xlwings ships `xlwings32-*.dll` / `xlwings64-*.dll`; with xlwings 0.37 they sit in the venv root and no `xlwings*.dll` appears in `dist/`. Whether the app needs them was not verified: if Excel integration fails in the built `.exe` but works from source, check this first.
+- xlwings ships `xlwings32-*.dll` / `xlwings64-*.dll`; with xlwings 0.37 they sit in the venv root and no `xlwings*.dll` appears in `dist/`. The built `.exe` was tested and reads the open workbook fine without them in `dist/`, so no action is needed; if Excel integration ever fails in the `.exe` but works from source, check this first.
 - PyInstaller prints Authlib deprecation warnings (`httpx` -> `httpx2`, `authlib.jose` -> `joserfc`); they come from `schwab-py`'s dependencies and don't break the build.
 
 ## Troubleshooting
