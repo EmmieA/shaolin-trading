@@ -95,18 +95,18 @@ EXCEL_FILE_PATH=C:/Users/YourName/Documents/Portfolio.xlsx
 ```
 
 **Important:**
-- Use forward slashes (`/`) or double backslashes (`\\\\`)
+- Use forward slashes (`/`), not backslashes (backslashes are not converted and the file won't be found)
 - Provide the full path to your Excel file
 - Make sure the file exists before running
 
 ### Step 4: Configure Excel Sheet and Ranges
 
 ```
-EXCEL_SHEET_NAME_BUY=BuyOrders
+EXCEL_SHEET_NAME=TradingInterface
 CELL_ACCOUNTS=B1:Z1
 CELL_SYMBOLS=A2:A50
 CELL_QUANTITIES=B2:Z50
-CELL_CURRENT_PRICE=D2:D50
+CELL_CURRENT_PRICE=AA2:AA50
 ```
 
 Adjust these to match your Excel layout.
@@ -131,7 +131,7 @@ PAPER_TRADING=False
 2. Go to the **Settings** tab
 3. Click **"Authenticate with Schwab"**
 4. Follow the OAuth login process
-5. Once authenticated, go to the **Orders** tab
+5. Once authenticated, go to the **Buy Orders** tab
 6. Click **"Load Buy Orders"** to load from Excel
 7. Review the orders
 8. Click **"Submit Orders"** when ready
@@ -164,7 +164,7 @@ ShaolinTrading/
 ### Excel file not found
 - Verify the full path in `EXCEL_FILE_PATH`
 - Make sure Excel file exists at that location
-- Use forward slashes or double backslashes in path
+- Use forward slashes in the path (not backslashes)
 
 ### Application won't start
 - Check `logs/shaolin_trading_YYYY-MM-DD.log` for errors
@@ -219,7 +219,7 @@ Built with PyQt6 | Python | Schwab API
 2. Edit .env with your Schwab credentials and Excel file path
 3. Run ShaolinTrading.exe
 4. Go to Settings → Authenticate with Schwab
-5. Load orders from Excel in Orders tab
+5. Load orders from Excel in the Buy Orders tab
 6. Submit orders
 
 See INSTALLATION_INSTRUCTIONS.txt for full details.
