@@ -44,7 +44,7 @@ To add a component: subclass the Qt widget, call `setObjectName`, scope the QSS 
 
 `orders_common.py::OrderTableManager` builds both tables. Columns: Include | Symbol | Buy At | Limit Price | one column per account | Action | Total Shares.
 - **Include** (per row) controls which symbols are submitted.
-- **Account headers** carry a checkbox icon. Click a header to exclude that account for *every* symbol (the column dims and its tooltip says EXCLUDED); click again to include it. Exclusions persist across Reload from Excel (matched by account name) and reset on Load. The submit confirmation lists excluded accounts. Header icons are `mdi6.checkbox-marked` / `checkbox-blank-outline`, drawn in the header item, not a widget.
+- **Account headers** carry a checkbox icon. Click a header to exclude that account for *every* symbol (the column dims and its tooltip says EXCLUDED); click again to include it. Exclusions persist across Reload from Excel (matched by account name) and reset on Load. The submit confirmation lists excluded accounts. The checkbox sits at the right edge of the header and is painted by `orders_common.py::AccountHeaderView` (Qt always draws a header item's own icon on the left); its size is `AccountHeaderView.ICON_SIZE` (22px). Icons are `mdi6.checkbox-marked` / `checkbox-blank-outline`.
 
 ## Spacing (`src/gui_pyqt/spacing.py`)
 

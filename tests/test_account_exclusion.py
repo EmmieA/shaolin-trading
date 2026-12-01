@@ -95,3 +95,27 @@ def test_excluded_header_tooltip_and_quantities_untouched(manager):
     assert "EXCLUDED" in manager.table.horizontalHeaderItem(5).toolTip()
     assert "EXCLUDED" not in manager.table.horizontalHeaderItem(4).toolTip()
     assert manager.table.item(0, 5).text() == "10"
+
+
+def test_header_checkbox_state_is_stored_for_painting(manager):
+    from src.gui_pyqt.orders_common import ACCOUNT_CHECK_ROLE
+    hdr = manager.table.horizontalHeader()
+    model = hdr.model()
+    from PyQt6.QtCore import Qt
+    state = lambda c: model.headerData(c, Qt.Orientation.Horizontal, ACCOUNT_CHECK_ROLE)
+    assert state(4) is True and state(5) is True      # accounts included
+    assert state(1) is None and state(6) is None      # Symbol / Action: no checkbox
+    manager.toggle_account_column(5)
+    assert state(5) is False and state(4) is True
+
+
+def test_account_header_paints_and_reserves_room_for_icon(manager):
+    from src.gui_pyqt.orders_common import AccountHeaderView
+    hdr = manager.table.horizontalHeader()
+    assert isinstance(hdr, AccountHeaderView)
+    manager.table.show()
+    hdr.grab()  # exercises paintSection without error
+    plain = hdr.sectionSizeHint(1)
+    account = hdr.sectionSizeHint(5)
+    assert account >= AccountHeaderView.ICON_SIZE + AccountHeaderView.ICON_GAP
+    assert plain > 0

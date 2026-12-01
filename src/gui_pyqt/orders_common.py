@@ -3,7 +3,7 @@ Shared functionality for order submission tabs (BUY and SELL).
 Contains common table display logic and helper functions.
 """
 from PyQt6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import Qt, QSize, QRect
 from PyQt6.QtGui import QColor
 from loguru import logger
 from collections import defaultdict
@@ -28,6 +28,55 @@ def filter_orders(orders, enabled_symbols, excluded_accounts=()):
     ]
 
 
+ACCOUNT_CHECK_ROLE = Qt.ItemDataRole.UserRole  # header item data: True = account included
+
+
+class AccountHeaderView(QHeaderView):
+    """
+    Horizontal header that draws an include/exclude checkbox at the RIGHT edge of
+    account sections. (Qt always draws a header item's icon on the left, so the
+    checkbox is painted here instead.) Sections without ACCOUNT_CHECK_ROLE data are
+    drawn normally.
+    """
+    ICON_SIZE = 22   # px
+    ICON_GAP = 10    # px between the section's right edge and the icon / text
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.setSectionsClickable(True)
+        self.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+
+    def _included(self, logical_index):
+        """True/False for account sections, None for all other sections."""
+        model = self.model()
+        if model is None:
+            return None
+        return model.headerData(logical_index, Qt.Orientation.Horizontal, ACCOUNT_CHECK_ROLE)
+
+    def sectionSizeFromContents(self, logical_index):
+        size = super().sectionSizeFromContents(logical_index)
+        if self._included(logical_index) is not None:
+            size.setWidth(size.width() + self.ICON_SIZE + self.ICON_GAP)
+        return size
+
+    def paintSection(self, painter, rect, logical_index):
+        super().paintSection(painter, rect, logical_index)
+        included = self._included(logical_index)
+        if included is None:
+            return
+        if included:
+            icon = qta.icon('mdi6.checkbox-marked', color='#28a745')
+        else:
+            icon = qta.icon('mdi6.checkbox-blank-outline', color='#6c757d')
+        icon_rect = QRect(
+            rect.right() - self.ICON_GAP - self.ICON_SIZE + 1,
+            rect.top() + (rect.height() - self.ICON_SIZE) // 2,
+            self.ICON_SIZE, self.ICON_SIZE,
+        )
+        icon.paint(painter, icon_rect)
+
+
 class OrderTableManager:
     """
     Manages the order table display and interactions.
@@ -45,7 +94,8 @@ class OrderTableManager:
         self.symbol_data = {}  # Organized by symbol
         self.account_names = []  # List of account names
         self.excluded_accounts = set()  # Accounts unchecked in the column header
-        # Clicking an account column header toggles that account on/off
+        # Header that draws the account checkboxes on the right; click toggles the account
+        self.table.setHorizontalHeader(AccountHeaderView(self.table))
         self.table.horizontalHeader().sectionClicked.connect(self.toggle_account_column)
     
     def organize_by_symbol(self, all_orders):
@@ -239,16 +289,15 @@ class OrderTableManager:
         self.table.blockSignals(False)
     
     def _refresh_account_headers(self):
-        """Draw the checkbox icon in each account header and dim excluded columns."""
+        """Update each account header's checkbox state and dim excluded columns."""
         dim = QColor('#555555')
         for index, account in enumerate(self.account_names):
             col = 4 + index
             excluded = account in self.excluded_accounts
-            if excluded:
-                icon = qta.icon('mdi6.checkbox-blank-outline', color='#6c757d')
-            else:
-                icon = qta.icon('mdi6.checkbox-marked', color='#28a745')
-            header_item = QTableWidgetItem(icon, f'  {account}  ')
+            # The checkbox itself is painted by AccountHeaderView from this data
+            header_item = QTableWidgetItem(f'  {account}')
+            header_item.setData(ACCOUNT_CHECK_ROLE, not excluded)
+            header_item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             header_item.setToolTip(
                 f"{account}: EXCLUDED from submission (click to include)" if excluded
                 else f"{account}: included (click to exclude this account for every symbol)"
