@@ -48,5 +48,5 @@ Flow: **Excel → `ExcelMatrixReader` → `OrderBuilder` (validates into pydanti
 - Pydantic v2: field validators don't run for omitted fields, so cross-field required checks (limit/stop price) are a `model_validator` in `src/utils/validator.py`.
 - Safety limits (`MAX_ORDER_VALUE`, `MAX_SHARES_PER_ORDER`, `REQUIRE_CONFIRMATION`) live in `Config`.
 - Docs are in `docs/` (DEVELOPER_SETUP.md, BUILD_INSTRUCTIONS.md, ARCHITECTURE.md are the starting points).
-- Line endings: working-tree files are CRLF while the repo stores LF, so `git diff` looks huge; use `git diff --ignore-cr-at-eol`. Preserve CRLF when editing existing files.
+- Line endings: `.gitattributes` normalizes everything to LF (`.bat` stays CRLF), so files with CRLF on disk don't show as modified. Shell scripts must stay LF.
 - `.env`, `tokens/`, `data/`, `logs/`, `venv/`, `dist/`, and deployment zips are local artifacts; don't commit them.
