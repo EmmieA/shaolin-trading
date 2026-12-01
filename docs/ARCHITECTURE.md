@@ -20,14 +20,15 @@ Desktop app: Excel quantities -> review in a PyQt6 tab -> orders to Schwab -> tr
 2. `submit_orders` sends to Schwab (`SchwabClient.submit_orders`). `PAPER_TRADING=True` simulates instead (`_simulate_orders`) and stores status `SIMULATED`; real submits store `SUBMITTED`.
 3. One `batch_id = uuid4()` is generated per submission and saved on every `TrackedOrder` in it.
 4. Active Orders groups by `(symbol, action, batch_id)`, so two submissions of the same symbol stay separate groups. Orders without a `batch_id` (legacy rows) group under `None`.
-5. Cancel & Replace (`active_orders_tab.py::cancel_and_replace_group`): re-reads Excel using the group's selected order type and duration. For SELL it re-applies the ORO logic first (see Design decisions). Replacements are linked with `OrderDatabase.mark_replaced(old_id, new_id)`.
+5. Cancel & Replace (`active_orders_tab.py::cancel_and_replace_group`): re-reads Excel using the group's selected order type and duration. For SELL it re-applies the ORO logic first (see Design decisions). Replacement orders get a **new** `batch_id` (uuid4) and are linked with `OrderDatabase.mark_replaced(old_id, new_id)`, so a replaced group's history stays under the old batch.
 
-See `GROUPING_METADATA.md` for grouping details and `SELL_FEATURE.md` for the SELL rules.
+See `SELL_FEATURE.md` for the SELL rules.
 
 ## Database
 
 Single table `orders` in `data/orders.db` (created automatically if missing; schema in `OrderDatabase._initialize_db`). Columns: `id`, `schwab_order_id`, `account`, `symbol`, `quantity`, `action`, `order_type`, `limit_price`, `stop_price`, `duration`, `status`, `submitted_at`, `filled_at`, `filled_quantity`, `filled_price`, `notes`, `replaced_by`, `replaces`, `batch_id`.
 
+- At startup `_migrate_add_batch_id` also backfills rows with no `batch_id`, grouping them by `(symbol, action, order_type, minute of submitted_at)`. Legacy groups are therefore approximate, and two submissions within the same minute can merge.
 - Schema changes are inline migrations run at startup (`_migrate_add_batch_id` is the pattern); there is no migration framework. Run migrations before creating indexes on the new column.
 - `mark_replaced` sets the old row's status to `REPLACED` (not `CANCELLED`) and links both rows via `replaced_by` / `replaces`.
 - `OrderStatus` mixes internal values (`PENDING`, `SUBMITTED`, `SIMULATED`) with Schwab's (`WORKING`, `FILLED`, `PARTIALLY_FILLED`, `CANCELED`/`CANCELLED`, `REJECTED`, ...). Schwab spells it `CANCELED`; both exist, so compare against both.
