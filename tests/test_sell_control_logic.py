@@ -230,3 +230,58 @@ def test_skipped_symbol_does_not_stop_greater_check_on_other(tmp_path, monkeypat
     assert tab.all_orders == []
     assert any(k == "critical" and t == "Invalid SELL Quantity" for k, t, _ in shown)
 
+
+# --- LIMIT order type: prices from the reader must survive the Sell tab's filtering -----------
+def _limit_sheet(order_type="LIMIT"):
+    """Like the reader's output: LIMIT rows carry limit_price = the sheet's price column."""
+    prices = {"MUU": 11.6, "ANT": 105.0, "AMD": 440.0}
+    rows = [("ORO", "MUU", 1), ("MAIN", "MUU", 1), ("MIRA", "MUU", 1), ("Joint", "MUU", 1),
+            ("ORO", "ANT", 1), ("MIRA", "ANT", 1), ("Joint", "ANT", 1),   # MAIN/ANT is 0 -> no row
+            ("ORO", "AMD", 5), ("MAIN", "AMD", 1)]                       # AMD not marked
+    data = make_data(rows)
+    data["order_types"] = [order_type] * len(rows)
+    data["current_prices"] = [prices[r[1]] for r in rows]
+    data["limit_prices"] = [prices[r[1]] if order_type in ("LIMIT", "STOP_LIMIT") else None for r in rows]
+    data["stop_prices"] = [prices[r[1]] if order_type in ("STOP", "STOP_LIMIT") else None for r in rows]
+    data["sell_markers"] = {"MUU": True, "ANT": True, "AMD": False}
+    return data
+
+
+@pytest.mark.parametrize("method", ["load_from_excel", "refresh_from_excel"])
+def test_limit_order_type_loads_with_limit_prices(tmp_path, monkeypatch, method):
+    tab, shown = _load_tab(tmp_path, monkeypatch, {"MAIN": 5, "ORO": 9, "MIRA": 9, "Joint": 9}, _limit_sheet())
+    tab.order_type_combo.setCurrentText("LIMIT")
+    getattr(tab, method)()
+
+    assert [(k, t) for k, t, _ in shown] == [("warning", "Symbols Skipped")]  # no validation error
+    assert {o.symbol for o in tab.all_orders} == {"MUU"}
+    assert len(tab.all_orders) == 4
+    assert all(o.order_type == "LIMIT" and o.limit_price == 11.6 for o in tab.all_orders)
+
+
+def test_stop_limit_carries_both_prices(tmp_path, monkeypatch):
+    tab, _ = _load_tab(tmp_path, monkeypatch, {"MAIN": 5}, _limit_sheet("STOP_LIMIT"))
+    tab.order_type_combo.setCurrentText("STOP_LIMIT")
+    tab.load_from_excel()
+    assert tab.all_orders and all(o.limit_price == 11.6 and o.stop_price == 11.6 for o in tab.all_orders)
+
+
+def test_market_order_type_still_has_no_prices(tmp_path, monkeypatch):
+    tab, _ = _load_tab(tmp_path, monkeypatch, {"MAIN": 5}, _limit_sheet("MARKET"))
+    tab.order_type_combo.setCurrentText("MARKET")
+    tab.load_from_excel()
+    assert tab.all_orders and all(o.limit_price is None and o.stop_price is None for o in tab.all_orders)
+
+
+def test_sell_all_added_account_gets_the_symbols_limit_price(tmp_path, monkeypatch):
+    # JOINT has no MUU row in Excel but appears for another symbol, and holds MUU in Schwab.
+    # SELL ALL adds an order for it; with LIMIT it must carry MUU's limit price or validation fails.
+    us.set_control_account("MAIN")
+    data = make_data([("MAIN", "MUU", 1), ("ORO", "MUU", 1), ("Joint", "AMD", 3)])
+    data["order_types"] = ["LIMIT"] * 3
+    data["current_prices"] = [11.6, 11.6, 440.0]
+    data["limit_prices"] = [11.6, 11.6, 440.0]
+    data["sell_markers"] = {"MUU": True, "AMD": False}
+    out = run_sell(data, {"MAIN": 1, "ORO": 2, "Joint": 7}, symbols=("MUU",))
+    i = next(i for i, (a, s) in enumerate(zip(out["accounts"], out["symbols"])) if a == "Joint" and s == "MUU")
+    assert out["quantities"][i] == 7 and out["limit_prices"][i] == 11.6

@@ -296,6 +296,8 @@ class SellTab(QWidget):
                 'actions': [excel_data['actions'][i] for i in filtered_indices],
                 'order_types': [excel_data['order_types'][i] for i in filtered_indices],
                 'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'limit_prices': [excel_data['limit_prices'][i] for i in filtered_indices],
+                'stop_prices': [excel_data['stop_prices'][i] for i in filtered_indices],
                 'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
                 'brokers': [excel_data['brokers'][i] for i in filtered_indices],
                 'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
@@ -429,6 +431,8 @@ class SellTab(QWidget):
                 'actions': [excel_data['actions'][i] for i in filtered_indices],
                 'order_types': [excel_data['order_types'][i] for i in filtered_indices],
                 'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'limit_prices': [excel_data['limit_prices'][i] for i in filtered_indices],
+                'stop_prices': [excel_data['stop_prices'][i] for i in filtered_indices],
                 'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
                 'brokers': [excel_data['brokers'][i] for i in filtered_indices],
                 'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
@@ -657,8 +661,10 @@ class SellTab(QWidget):
                         excel_data['quantities'].append(schwab_qty)
                         excel_data['actions'].append("SELL")
                         excel_data['order_types'].append(excel_data['order_types'][0] if excel_data['order_types'] else "MARKET")
-                        excel_data['limit_prices'].append(None)
-                        excel_data['stop_prices'].append(None)
+                        # Same prices as the control account's row for this symbol
+                        control_idx = existing_map[control_key]['index']
+                        excel_data['limit_prices'].append(excel_data['limit_prices'][control_idx])
+                        excel_data['stop_prices'].append(excel_data['stop_prices'][control_idx])
                         excel_data['durations'].append(excel_data['durations'][0] if excel_data['durations'] else "DAY")
                         excel_data['current_prices'].append(existing_map[control_key]['current_price'])
                         excel_data['brokers'].append("SCHWAB")
