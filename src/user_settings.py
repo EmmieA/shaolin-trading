@@ -52,6 +52,20 @@ def set_control_account(name: str, path: Path = None) -> None:
     logger.info(f"Control account set to {name}")
 
 
+def drop_symbol_rows(excel_data: dict, symbol: str) -> None:
+    """
+    Remove every row for ``symbol`` from ``excel_data`` in place, so no account gets an order for it.
+
+    ``excel_data`` holds parallel lists (accounts, symbols, quantities, ...); each list that is the
+    same length as ``symbols`` is filtered by the same indices to keep them aligned.
+    """
+    n = len(excel_data["symbols"])
+    keep = [i for i in range(n) if excel_data["symbols"][i] != symbol]
+    for key, value in excel_data.items():
+        if isinstance(value, list) and len(value) == n:
+            value[:] = [value[i] for i in keep]
+
+
 def find_control_key(accounts, control_account: str):
     """Return the entry in ``accounts`` matching the control account (case-insensitive), or None."""
     target = control_account.strip().upper()

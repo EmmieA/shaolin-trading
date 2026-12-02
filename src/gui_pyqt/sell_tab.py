@@ -20,7 +20,7 @@ from loguru import logger
 import uuid
 
 from config import Config
-from src.user_settings import get_control_account, find_control_key
+from src.user_settings import get_control_account, find_control_key, drop_symbol_rows
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
@@ -51,6 +51,7 @@ class SellTab(QWidget):
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
         self.main_window = main_window  # For 401 error handling
+        self.skipped_symbols = []  # Marked symbols the last SELL load skipped (control account had no quantity)
         self.all_orders = []  # All orders from Excel
         
         self.init_ui()
@@ -306,11 +307,18 @@ class SellTab(QWidget):
             self.all_orders = OrderBuilder.build_orders(filtered_excel_data)
             
             if not self.all_orders:
-                self.info_label.setText("No orders found in Excel")
+                self.info_label.setText(
+                    "No orders created: control account has no quantity for the marked symbols"
+                    if self.skipped_symbols else "No orders found in Excel"
+                )
                 self.set_submit_button_enabled(False)
                 self.refresh_btn.setEnabled(False)
                 self.table.setRowCount(0)  # Clear the table
                 self.status_label.setText("No orders to display")
+                
+                # The "Symbols Skipped" dialog already explained why; don't add a misleading one
+                if self.skipped_symbols:
+                    return
                 
                 # Show informational dialog
                 QMessageBox.information(
@@ -437,7 +445,16 @@ class SellTab(QWidget):
             
             if not self.all_orders:
                 self.status_label.setText("No orders to display")
-                self.info_label.setText("No orders found in Excel")
+                self.info_label.setText(
+                    "No orders created: control account has no quantity for the marked symbols"
+                    if self.skipped_symbols else "No orders found in Excel"
+                )
+                if self.skipped_symbols:
+                    # The "Symbols Skipped" dialog already explained why
+                    self.table.setRowCount(0)
+                    self.set_submit_button_enabled(False)
+                    self.refresh_btn.setEnabled(False)
+                    return
                 QMessageBox.information(
                     self, 
                     "No Orders in Excel", 
@@ -533,6 +550,8 @@ class SellTab(QWidget):
 
         # Control account chosen in Settings (read once per load so it can't change mid-run)
         control_setting = get_control_account()
+        skipped_symbols = []  # marked symbols with no control-account quantity in Excel
+        self.skipped_symbols = skipped_symbols
         
         # For each symbol marked for selling
         for symbol in symbols_to_sell:
@@ -543,7 +562,14 @@ class SellTab(QWidget):
             control_name = find_control_key({a for a, _ in existing_map}, control_setting) or control_setting
             control_key = (control_name, symbol)
             if control_key not in existing_map:
-                logger.warning(f"{control_name} account not found for {symbol} in Excel, skipping")
+                # Control account has no (or zero) quantity: create NO orders for this symbol
+                logger.warning(
+                    f"{control_name} has no Excel quantity for {symbol}; "
+                    f"no SELL orders will be created for any account"
+                )
+                # Rows are dropped after the loop: existing_map holds row indexes that a
+                # mid-loop deletion would shift.
+                skipped_symbols.append(symbol)
                 continue
             
             control_excel_qty = existing_map[control_key]['quantity']
@@ -642,6 +668,20 @@ class SellTab(QWidget):
                 # SELL PARTIAL: Keep Excel quantities as-is
                 logger.info(f"{symbol}: {control_name} Excel ({control_excel_qty}) < {control_name} Schwab ({control_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
                 # No changes needed - keep Excel values
+        
+        for symbol in skipped_symbols:
+            drop_symbol_rows(excel_data, symbol)
+        
+        if skipped_symbols:
+            QMessageBox.warning(
+                self,
+                "Symbols Skipped",
+                f"No SELL orders were created for: <b>{', '.join(skipped_symbols)}</b><br><br>"
+                f"The control account (<b>{control_setting}</b>) has a blank or zero quantity "
+                f"for {'this symbol' if len(skipped_symbols) == 1 else 'these symbols'} in Excel, "
+                f"so it can't be used to decide the sell quantities.<br><br>"
+                f"If this is unexpected, check the SELL Control Account in Settings."
+            )
         
         return excel_data
     

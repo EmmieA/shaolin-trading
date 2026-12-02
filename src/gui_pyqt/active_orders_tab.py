@@ -17,7 +17,7 @@ import qtawesome as qta
 import uuid
 
 from config import Config
-from src.user_settings import get_control_account, find_control_key
+from src.user_settings import get_control_account, find_control_key, drop_symbol_rows
 from src.database.db import OrderDatabase
 from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -579,7 +579,12 @@ class ActiveOrdersTab(QWidget):
         control_name = find_control_key({a for a, _ in existing_map}, control_setting) or control_setting
         control_key = (control_name, symbol)
         if control_key not in existing_map:
-            logger.warning(f"{control_name} account not found for {symbol} in Excel, skipping {control_name} logic")
+            # Control account has no (or zero) quantity: create NO orders for this symbol
+            logger.warning(
+                f"{control_name} has no Excel quantity for {symbol}; "
+                f"no SELL orders will be created for any account"
+            )
+            drop_symbol_rows(excel_data, symbol)
             return excel_data
         
         control_excel_qty = existing_map[control_key]['quantity']
@@ -926,6 +931,18 @@ class ActiveOrdersTab(QWidget):
                 # Apply ORO logic to get correct quantities (may fetch from Schwab)
                 logger.info(f"Applying {get_control_account()} position logic for {symbol}...")
                 excel_data = self._apply_oro_logic_for_symbol(excel_data, symbol)
+                
+                if symbol not in excel_data['symbols']:
+                    QMessageBox.warning(
+                        self,
+                        "No SELL Orders Created",
+                        f"The control account ({get_control_account()}) has a blank or zero quantity "
+                        f"for {symbol} in Excel, so no replacement SELL orders can be created.\n\n"
+                        f"The existing orders were NOT cancelled.\n\n"
+                        f"If this is unexpected, check the SELL Control Account in Settings."
+                    )
+                    self.status_label.setText(f"No replacement for {symbol}: control account has no quantity")
+                    return
                 
                 # Filter excel_data to only include this symbol
                 filtered_indices = [i for i, sym in enumerate(excel_data['symbols']) if sym == symbol]
