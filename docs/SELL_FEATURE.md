@@ -18,7 +18,7 @@ One sheet (`EXCEL_SHEET_NAME`, default `TradingInterface`) feeds both tabs. Layo
 
 ## ORO logic
 
-`sell_tab.py::_apply_oro_logic` runs for every marked symbol, on both load and refresh. The account named `ORO` (hardcoded) is a control signal comparing the Excel quantity with the live Schwab position:
+`sell_tab.py::_apply_oro_logic` runs for every marked symbol, on both load and refresh. The **control account** (default `ORO`, changeable in Settings > Trading Configuration > SELL Control Account; saved in `data/user_settings.json`, read via `src/user_settings.py`) is a control signal comparing the Excel quantity with the live Schwab position:
 
 | Comparison (ORO Excel vs ORO Schwab) | Mode | Result |
 |---|---|---|
@@ -48,7 +48,7 @@ Unchecking an account's column header on the Sell tab drops that account's order
 
 - **SELL tab effectively errors in paper trading.** Positions are all 0, so any marked symbol whose ORO Excel quantity is above 0 triggers the "greater" error. Test the SELL path with live authentication and small quantities, or temporarily accept this limitation. (Derived from reading the code, not run.)
 - **Lookup failures look like zero positions.** A missing account hash, a non-200 response, or an exception for an account is recorded as 0 (logged, not raised). If the ORO lookup fails, the user sees the misleading "cannot sell more than you own" error. Check `logs/` for the real cause.
-- `ORO` is hardcoded in `_apply_oro_logic`; it cannot be configured.
+- The control account is chosen in Settings (dropdown of `ACCOUNT_HASH_*` names, never empty, default `ORO`). The name must match an Excel column header (case-insensitive); if it doesn't, every symbol is skipped with a warning, so SELL quantities stay as Excel shows them. The change applies to the next load/refresh/Cancel & Replace, not to orders already loaded. The rest of this doc still says "ORO" as shorthand for the control account.
 - **The ORO rules are implemented twice:** `sell_tab.py::_apply_oro_logic` (load/refresh) and `active_orders_tab.py::_apply_oro_logic_for_symbol` (Cancel & Replace on a SELL group). Replacement orders must match the original load, so change both together. Cancel & Replace also aborts if the symbol is no longer marked `X`.
 - The marker column is optional. If `CELL_SELL_MARKER` is unset, no symbol is ever marked, so the SELL tab always reports nothing to sell and the BUY tab excludes nothing.
 
