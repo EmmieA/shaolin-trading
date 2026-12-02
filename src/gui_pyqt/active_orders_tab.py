@@ -17,6 +17,7 @@ import qtawesome as qta
 import uuid
 
 from config import Config
+from src.user_settings import get_control_account, find_control_key, drop_symbol_rows
 from src.database.db import OrderDatabase
 from src.database.models import OrderStatus, TrackedOrder
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -568,17 +569,26 @@ class ActiveOrdersTab(QWidget):
                     'broker': excel_data['brokers'][i]
                 }
         
+        # Control account chosen in Settings
+        control_setting = get_control_account()
+
         # Get unique account names from this symbol's data
         all_accounts = list(set(acc for acc, sym in existing_map.keys()))
         
         # Get ORO quantity from Excel
-        oro_key = ("ORO", symbol)
-        if oro_key not in existing_map:
-            logger.warning(f"ORO account not found for {symbol} in Excel, skipping ORO logic")
+        control_name = find_control_key({a for a, _ in existing_map}, control_setting) or control_setting
+        control_key = (control_name, symbol)
+        if control_key not in existing_map:
+            # Control account has no (or zero) quantity: create NO orders for this symbol
+            logger.warning(
+                f"{control_name} has no Excel quantity for {symbol}; "
+                f"no SELL orders will be created for any account"
+            )
+            drop_symbol_rows(excel_data, symbol)
             return excel_data
         
-        oro_excel_qty = existing_map[oro_key]['quantity']
-        logger.info(f"{symbol}: ORO Excel quantity = {oro_excel_qty}")
+        control_excel_qty = existing_map[control_key]['quantity']
+        logger.info(f"{symbol}: {control_name} Excel quantity = {control_excel_qty}")
         
         # Get Schwab positions for this symbol
         try:
@@ -593,26 +603,26 @@ class ActiveOrdersTab(QWidget):
             )
             raise
         
-        oro_schwab_qty = positions.get("ORO", 0)
-        logger.info(f"{symbol}: ORO Schwab position = {oro_schwab_qty}")
+        control_schwab_qty = positions.get(control_name, 0)
+        logger.info(f"{symbol}: {control_name} Schwab position = {control_schwab_qty}")
         
         # Apply ORO logic
-        if oro_excel_qty > oro_schwab_qty:
+        if control_excel_qty > control_schwab_qty:
             # ERROR: Trying to sell more than owned
             error_msg = (
                 f"SELL ORDER ERROR for {symbol}:\n\n"
-                f"ORO Excel quantity ({oro_excel_qty}) is GREATER THAN "
-                f"ORO Schwab position ({oro_schwab_qty}).\n\n"
+                f"{control_name} Excel quantity ({control_excel_qty}) is GREATER THAN "
+                f"{control_name} Schwab position ({control_schwab_qty}).\n\n"
                 f"You cannot sell more shares than you own.\n\n"
                 f"Please correct the Excel sheet and try again."
             )
-            logger.error(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+            logger.error(f"{control_name} Excel ({control_excel_qty}) > {control_name} Schwab ({control_schwab_qty}) for {symbol}")
             QMessageBox.critical(self, "Invalid SELL Quantity", error_msg)
-            raise ValueError(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+            raise ValueError(f"{control_name} Excel ({control_excel_qty}) > {control_name} Schwab ({control_schwab_qty}) for {symbol}")
         
-        elif oro_excel_qty == oro_schwab_qty:
+        elif control_excel_qty == control_schwab_qty:
             # SELL ALL: Replace quantities with Schwab positions for all accounts
-            logger.info(f"{symbol}: ORO Excel == ORO Schwab ({oro_excel_qty}) → SELL ALL positions")
+            logger.info(f"{symbol}: {control_name} Excel == {control_name} Schwab ({control_excel_qty}) → SELL ALL positions")
             
             for account in all_accounts:
                 schwab_qty = positions.get(account, 0)
@@ -634,16 +644,18 @@ class ActiveOrdersTab(QWidget):
                     excel_data['quantities'].append(schwab_qty)
                     excel_data['actions'].append("SELL")
                     excel_data['order_types'].append(excel_data['order_types'][0] if excel_data['order_types'] else "MARKET")
-                    excel_data['limit_prices'].append(None)
-                    excel_data['stop_prices'].append(None)
+                    # Same prices as the control account's row for this symbol
+                    control_idx = existing_map[control_key]['index']
+                    excel_data['limit_prices'].append(excel_data['limit_prices'][control_idx])
+                    excel_data['stop_prices'].append(excel_data['stop_prices'][control_idx])
                     excel_data['durations'].append(excel_data['durations'][0] if excel_data['durations'] else "DAY")
-                    excel_data['current_prices'].append(existing_map[oro_key]['current_price'])
+                    excel_data['current_prices'].append(existing_map[control_key]['current_price'])
                     excel_data['brokers'].append("SCHWAB")
                     logger.info(f"{symbol}/{account}: Added new order with quantity {schwab_qty} (from Schwab)")
         
-        else:  # oro_excel_qty < oro_schwab_qty
+        else:  # control_excel_qty < control_schwab_qty
             # SELL PARTIAL: Keep Excel quantities as-is
-            logger.info(f"{symbol}: ORO Excel ({oro_excel_qty}) < ORO Schwab ({oro_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
+            logger.info(f"{symbol}: {control_name} Excel ({control_excel_qty}) < {control_name} Schwab ({control_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
             # No changes needed
         
         return excel_data
@@ -919,8 +931,20 @@ class ActiveOrdersTab(QWidget):
                     return
                 
                 # Apply ORO logic to get correct quantities (may fetch from Schwab)
-                logger.info(f"Applying ORO position logic for {symbol}...")
+                logger.info(f"Applying {get_control_account()} position logic for {symbol}...")
                 excel_data = self._apply_oro_logic_for_symbol(excel_data, symbol)
+                
+                if symbol not in excel_data['symbols']:
+                    QMessageBox.warning(
+                        self,
+                        "No SELL Orders Created",
+                        f"The control account ({get_control_account()}) has a blank or zero quantity "
+                        f"for {symbol} in Excel, so no replacement SELL orders can be created.\n\n"
+                        f"The existing orders were NOT cancelled.\n\n"
+                        f"If this is unexpected, check the SELL Control Account in Settings."
+                    )
+                    self.status_label.setText(f"No replacement for {symbol}: control account has no quantity")
+                    return
                 
                 # Filter excel_data to only include this symbol
                 filtered_indices = [i for i, sym in enumerate(excel_data['symbols']) if sym == symbol]

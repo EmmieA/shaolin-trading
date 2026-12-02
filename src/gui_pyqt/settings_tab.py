@@ -12,8 +12,10 @@ from loguru import logger
 import qtawesome as qta
 
 from config import Config
+from src.schwab_client import get_account_hash_mapping
+from src.user_settings import get_control_account, set_control_account
 from src.gui_pyqt.schwab_oauth_dialog import SchwabOAuthDialog
-from src.gui_pyqt.components import IconLabel
+from src.gui_pyqt.components import IconLabel, ScrollResistantComboBox
 
 
 class SettingsTab(QWidget):
@@ -117,6 +119,16 @@ class SettingsTab(QWidget):
         self.order_type = QLineEdit(Config.DEFAULT_ORDER_TYPE)
         trading_layout.addRow("Default Order Type:", self.order_type)
         
+        # Control account for the SELL workflow (saved immediately, persists across restarts)
+        self.control_account_combo = ScrollResistantComboBox()  # not editable; ignores wheel unless focused
+        self.control_account_combo.setToolTip(
+            "SELL logic compares this account's Excel quantity to its Schwab position.\n"
+            "Equal: sell all shares in every account. Less: sell the Excel quantities."
+        )
+        self._populate_control_accounts()
+        self.control_account_combo.currentTextChanged.connect(self.on_control_account_changed)
+        trading_layout.addRow("SELL Control Account:", self.control_account_combo)
+        
         trading_group.setLayout(trading_layout)
         layout.addWidget(trading_group)
         
@@ -188,6 +200,27 @@ class SettingsTab(QWidget):
         # Status label
         self.status_label = QLabel("")
         layout.addWidget(self.status_label)
+    
+    def _populate_control_accounts(self):
+        """Fill the dropdown with the configured accounts and select the saved one."""
+        current = get_control_account()
+        names = {name.upper() for name in get_account_hash_mapping()}
+        names.add(current)  # keep the saved choice selectable even if its hash is missing
+        self.control_account_combo.blockSignals(True)
+        self.control_account_combo.clear()
+        self.control_account_combo.addItems(sorted(names))
+        self.control_account_combo.setCurrentText(current)
+        self.control_account_combo.blockSignals(False)
+    
+    def on_control_account_changed(self, name):
+        """Persist the control account as soon as it is changed."""
+        try:
+            set_control_account(name)
+            self.status_label.setText(f"SELL control account set to {name}")
+        except Exception as e:
+            logger.error(f"Failed to save control account: {e}")
+            QMessageBox.critical(self, "Save Failed", f"Could not save the control account:\n\n{e}")
+            self._populate_control_accounts()  # revert the display to what is actually saved
     
     def browse_excel_file(self):
         """Browse for Excel file."""

@@ -20,6 +20,7 @@ from loguru import logger
 import uuid
 
 from config import Config
+from src.user_settings import get_control_account, find_control_key, drop_symbol_rows
 from src.excel_reader_matrix import ExcelMatrixReader
 from src.order_builder import OrderBuilder
 from src.schwab_client import SchwabClient, Schwab401Error
@@ -50,6 +51,7 @@ class SellTab(QWidget):
         self.db = db
         self.schwab_client = schwab_client  # Use shared client if provided
         self.main_window = main_window  # For 401 error handling
+        self.skipped_symbols = []  # Marked symbols the last SELL load skipped (control account had no quantity)
         self.all_orders = []  # All orders from Excel
         
         self.init_ui()
@@ -276,7 +278,7 @@ class SellTab(QWidget):
             logger.info(f"Found {len(symbols_to_sell)} symbols marked for SELL: {', '.join(symbols_to_sell)}")
             
             # Apply ORO-based position logic
-            self.status_label.setText("Applying ORO position logic...")
+            self.status_label.setText(f"Applying {get_control_account()} position logic...")
             excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
             
             # Filter excel_data to ONLY include symbols marked for selling
@@ -294,6 +296,8 @@ class SellTab(QWidget):
                 'actions': [excel_data['actions'][i] for i in filtered_indices],
                 'order_types': [excel_data['order_types'][i] for i in filtered_indices],
                 'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'limit_prices': [excel_data['limit_prices'][i] for i in filtered_indices],
+                'stop_prices': [excel_data['stop_prices'][i] for i in filtered_indices],
                 'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
                 'brokers': [excel_data['brokers'][i] for i in filtered_indices],
                 'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
@@ -305,11 +309,18 @@ class SellTab(QWidget):
             self.all_orders = OrderBuilder.build_orders(filtered_excel_data)
             
             if not self.all_orders:
-                self.info_label.setText("No orders found in Excel")
+                self.info_label.setText(
+                    "No orders created: control account has no quantity for the marked symbols"
+                    if self.skipped_symbols else "No orders found in Excel"
+                )
                 self.set_submit_button_enabled(False)
                 self.refresh_btn.setEnabled(False)
                 self.table.setRowCount(0)  # Clear the table
                 self.status_label.setText("No orders to display")
+                
+                # The "Symbols Skipped" dialog already explained why; don't add a misleading one
+                if self.skipped_symbols:
+                    return
                 
                 # Show informational dialog
                 QMessageBox.information(
@@ -403,7 +414,7 @@ class SellTab(QWidget):
                 return
             
             # Apply ORO-based position logic
-            self.status_label.setText("Applying ORO position logic...")
+            self.status_label.setText(f"Applying {get_control_account()} position logic...")
             excel_data = self._apply_oro_logic(excel_data, symbols_to_sell)
             
             # Filter excel_data to ONLY include symbols marked for selling
@@ -420,6 +431,8 @@ class SellTab(QWidget):
                 'actions': [excel_data['actions'][i] for i in filtered_indices],
                 'order_types': [excel_data['order_types'][i] for i in filtered_indices],
                 'durations': [excel_data['durations'][i] for i in filtered_indices],
+                'limit_prices': [excel_data['limit_prices'][i] for i in filtered_indices],
+                'stop_prices': [excel_data['stop_prices'][i] for i in filtered_indices],
                 'current_prices': [excel_data['current_prices'][i] for i in filtered_indices],
                 'brokers': [excel_data['brokers'][i] for i in filtered_indices],
                 'sell_markers': {k: v for k, v in excel_data['sell_markers'].items() if k in symbols_to_sell}
@@ -436,7 +449,16 @@ class SellTab(QWidget):
             
             if not self.all_orders:
                 self.status_label.setText("No orders to display")
-                self.info_label.setText("No orders found in Excel")
+                self.info_label.setText(
+                    "No orders created: control account has no quantity for the marked symbols"
+                    if self.skipped_symbols else "No orders found in Excel"
+                )
+                if self.skipped_symbols:
+                    # The "Symbols Skipped" dialog already explained why
+                    self.table.setRowCount(0)
+                    self.set_submit_button_enabled(False)
+                    self.refresh_btn.setEnabled(False)
+                    return
                 QMessageBox.information(
                     self, 
                     "No Orders in Excel", 
@@ -529,6 +551,11 @@ class SellTab(QWidget):
         
         # Get unique account names
         all_accounts = list(set(excel_data['accounts']))
+
+        # Control account chosen in Settings (read once per load so it can't change mid-run)
+        control_setting = get_control_account()
+        skipped_symbols = []  # marked symbols with no control-account quantity in Excel
+        self.skipped_symbols = skipped_symbols
         
         # For each symbol marked for selling
         for symbol in symbols_to_sell:
@@ -536,13 +563,21 @@ class SellTab(QWidget):
             logger.info(f"Processing SELL logic for {symbol}")
             
             # Get ORO quantity from Excel
-            oro_key = ("ORO", symbol)
-            if oro_key not in existing_map:
-                logger.warning(f"ORO account not found for {symbol} in Excel, skipping")
+            control_name = find_control_key({a for a, _ in existing_map}, control_setting) or control_setting
+            control_key = (control_name, symbol)
+            if control_key not in existing_map:
+                # Control account has no (or zero) quantity: create NO orders for this symbol
+                logger.warning(
+                    f"{control_name} has no Excel quantity for {symbol}; "
+                    f"no SELL orders will be created for any account"
+                )
+                # Rows are dropped after the loop: existing_map holds row indexes that a
+                # mid-loop deletion would shift.
+                skipped_symbols.append(symbol)
                 continue
             
-            oro_excel_qty = existing_map[oro_key]['quantity']
-            logger.info(f"{symbol}: ORO Excel quantity = {oro_excel_qty}")
+            control_excel_qty = existing_map[control_key]['quantity']
+            logger.info(f"{symbol}: {control_name} Excel quantity = {control_excel_qty}")
             
             # Get Schwab positions for this symbol across all accounts
             if not self.schwab_client:
@@ -580,30 +615,30 @@ class SellTab(QWidget):
                 )
                 raise
             
-            oro_schwab_qty = positions.get("ORO", 0)
-            logger.info(f"{symbol}: ORO Schwab position = {oro_schwab_qty}")
+            control_schwab_qty = positions.get(control_name, 0)
+            logger.info(f"{symbol}: {control_name} Schwab position = {control_schwab_qty}")
             
             # Apply ORO logic
-            if oro_excel_qty > oro_schwab_qty:
+            if control_excel_qty > control_schwab_qty:
                 # ERROR: Trying to sell more than owned
                 error_msg = (
                     f"SELL ORDER ERROR for <b>{symbol}</b>:<br><br>"
-                    f"ORO Excel quantity ({oro_excel_qty}) is GREATER THAN "
-                    f"ORO Schwab position ({oro_schwab_qty}).<br><br>"
+                    f"{control_name} Excel quantity ({control_excel_qty}) is GREATER THAN "
+                    f"{control_name} Schwab position ({control_schwab_qty}).<br><br>"
                     f"You cannot sell more shares than you own.<br><br>"
                     f"Please correct the Excel sheet and try again."
                 )
-                logger.error(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+                logger.error(f"{control_name} Excel ({control_excel_qty}) > {control_name} Schwab ({control_schwab_qty}) for {symbol}")
                 QMessageBox.critical(
                     self,
                     "Invalid SELL Quantity",
                     error_msg
                 )
-                raise ValueError(f"ORO Excel ({oro_excel_qty}) > ORO Schwab ({oro_schwab_qty}) for {symbol}")
+                raise ValueError(f"{control_name} Excel ({control_excel_qty}) > {control_name} Schwab ({control_schwab_qty}) for {symbol}")
             
-            elif oro_excel_qty == oro_schwab_qty:
+            elif control_excel_qty == control_schwab_qty:
                 # SELL ALL: Replace quantities with Schwab positions for all accounts
-                logger.info(f"{symbol}: ORO Excel == ORO Schwab ({oro_excel_qty}) → SELL ALL positions")
+                logger.info(f"{symbol}: {control_name} Excel == {control_name} Schwab ({control_excel_qty}) → SELL ALL positions")
                 
                 for account in all_accounts:
                     schwab_qty = positions.get(account, 0)
@@ -626,17 +661,33 @@ class SellTab(QWidget):
                         excel_data['quantities'].append(schwab_qty)
                         excel_data['actions'].append("SELL")
                         excel_data['order_types'].append(excel_data['order_types'][0] if excel_data['order_types'] else "MARKET")
-                        excel_data['limit_prices'].append(None)
-                        excel_data['stop_prices'].append(None)
+                        # Same prices as the control account's row for this symbol
+                        control_idx = existing_map[control_key]['index']
+                        excel_data['limit_prices'].append(excel_data['limit_prices'][control_idx])
+                        excel_data['stop_prices'].append(excel_data['stop_prices'][control_idx])
                         excel_data['durations'].append(excel_data['durations'][0] if excel_data['durations'] else "DAY")
-                        excel_data['current_prices'].append(existing_map[oro_key]['current_price'])
+                        excel_data['current_prices'].append(existing_map[control_key]['current_price'])
                         excel_data['brokers'].append("SCHWAB")
                         logger.info(f"{symbol}/{account}: Added new order with quantity {schwab_qty} (from Schwab)")
             
-            else:  # oro_excel_qty < oro_schwab_qty
+            else:  # control_excel_qty < control_schwab_qty
                 # SELL PARTIAL: Keep Excel quantities as-is
-                logger.info(f"{symbol}: ORO Excel ({oro_excel_qty}) < ORO Schwab ({oro_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
+                logger.info(f"{symbol}: {control_name} Excel ({control_excel_qty}) < {control_name} Schwab ({control_schwab_qty}) → SELL PARTIAL (use Excel quantities)")
                 # No changes needed - keep Excel values
+        
+        for symbol in skipped_symbols:
+            drop_symbol_rows(excel_data, symbol)
+        
+        if skipped_symbols:
+            QMessageBox.warning(
+                self,
+                "Symbols Skipped",
+                f"No SELL orders were created for: <b>{', '.join(skipped_symbols)}</b><br><br>"
+                f"The control account (<b>{control_setting}</b>) has a blank or zero quantity "
+                f"for {'this symbol' if len(skipped_symbols) == 1 else 'these symbols'} in Excel, "
+                f"so it can't be used to decide the sell quantities.<br><br>"
+                f"If this is unexpected, check the SELL Control Account in Settings."
+            )
         
         return excel_data
     
