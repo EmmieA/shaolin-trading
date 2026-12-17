@@ -66,3 +66,7 @@ button.setIconSize(QSize(28, 28))
 - Browse and copy icon names with the `qta-browser` command (a QtAwesome console script; run it from the Windows venv). `mdi6.` names are the Material Design Icons names with the `mdi6.` prefix.
 - Icons used today: `mdi6.send` (submit), `close` / `close-circle`, `check-circle`, `swap-horizontal` (replace), `refresh`, `run-fast` (sell tab), `cog` (settings), `book-open-variant`, `archive-clock-outline`, `chart-areaspline`, `microsoft-excel`, `account-lock`, `alert` / `alert-circle`, `delete-sweep`, `progress-clock`, `checkbox-marked` / `checkbox-blank-outline`.
 - PyInstaller: `shaolin_trading.spec` uses `collect_all('qtawesome')` so the icon fonts are bundled. Verify icons render in the built `.exe`, since a missing font shows blank icons without an error.
+
+## Manual Orders tab
+
+`src/gui_pyqt/manual_tab.py` is a fallback for when the Excel/ThinkOrSwim flow is unavailable. It is not connected to Excel. The user types a symbol, picks BUY/SELL, order type and duration, and enters an execution price (the stop trigger, used for STOP and STOP_LIMIT) and a limit price (LIMIT and STOP_LIMIT). The limit price is prefilled from `SchwabClient.get_quote()` and stays editable. The table lists every `ACCOUNT_HASH_*` account with an include checkbox and a share quantity. Order building and validation live in `src/manual_order_builder.py` (unit tested in `tests/test_manual_orders.py`); submission reuses `SchwabClient.submit_orders` and records results in the DB under one `batch_id`.
