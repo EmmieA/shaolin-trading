@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from src.price_history_export import (
-    DAILY, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles, parse_symbols,
-    timeframes_for, write_csv,
+    DAILY, MAX_REQUESTS, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles,
+    parse_symbols, request_budget_text, request_limit_error, timeframes_for, write_csv,
 )
 from src.schwab_client import Schwab401Error
 
@@ -57,6 +57,43 @@ def test_timeframes_for_checkboxes():
     assert timeframes_for(False, True) == [MIN_1, MIN_5]       # Intra-day means both bar sizes
     assert timeframes_for(True, True) == [DAILY, MIN_1, MIN_5]
     assert timeframes_for(False, False) == []
+
+
+def test_request_limit_depends_on_ticked_timeframes():
+    assert MAX_REQUESTS == 120
+    daily, intraday, both = [DAILY], [MIN_1, MIN_5], [DAILY, MIN_1, MIN_5]
+    # exactly at the limit is fine: 120 daily-only, 60 intra-day-only, 40 with both
+    assert request_limit_error(120, daily) is None
+    assert request_limit_error(60, intraday) is None
+    assert request_limit_error(40, both) is None
+    # one over is refused, and the message says how many symbols this selection allows
+    assert "up to 120 symbols" in request_limit_error(121, daily)
+    assert "up to 60 symbols" in request_limit_error(61, intraday)
+    msg = request_limit_error(45, both)
+    assert "45 symbols x 3 files each = 135 requests" in msg
+    assert "up to 40 symbols (5 too many)" in msg
+    assert request_limit_error(10, []) is None      # no timeframe is reported separately
+
+
+def test_request_budget_text():
+    both = [DAILY, MIN_1, MIN_5]
+    assert request_budget_text(12, 0, both) == ("12 symbols × 3 files = 36 of 120 requests", False)
+    assert request_budget_text(1, 0, [DAILY]) == ("1 symbol × 1 file = 1 of 120 requests", False)
+    assert request_budget_text(40, 0, both)[1] is False                 # exactly at the limit
+    text, over = request_budget_text(45, 0, both)
+    assert over and "135 of 120 requests" in text and "remove 5 symbols" in text
+    assert "remove 1 symbol" in request_budget_text(41, 0, both)[0]
+    assert "remove 1 symbol" in request_budget_text(121, 0, [DAILY])[0]
+    text, _ = request_budget_text(3, 2, [DAILY])
+    assert "2 entries aren't a valid ticker" in text
+    assert "1 entry isn't a valid ticker" in request_budget_text(3, 1, [DAILY])[0]
+    assert request_budget_text(5, 0, []) == ("Tick Daily and/or Intra-day to see the request count.", False)
+
+
+def test_budget_text_and_limit_error_always_agree():
+    for tfs in ([DAILY], [MIN_1, MIN_5], [DAILY, MIN_1, MIN_5]):
+        for n in range(0, 140):
+            assert request_budget_text(n, 0, tfs)[1] == (request_limit_error(n, tfs) is not None), (n, tfs)
 
 
 # ---- daily rows ----

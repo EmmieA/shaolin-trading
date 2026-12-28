@@ -9,8 +9,8 @@ from loguru import logger
 from PyQt6.QtCore import QSize, QStandardPaths, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
-    QWidget,
+    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget,
 )
 
 from src.gui_pyqt.components import (
@@ -18,8 +18,8 @@ from src.gui_pyqt.components import (
 )
 from src.gui_pyqt.spacing import add_vertical_spacer
 from src.price_history_export import (
-    DAILY, MAX_SYMBOLS, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles,
-    parse_symbols, timeframes_for, write_csv,
+    DAILY, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles, parse_symbols,
+    request_budget_text, request_limit_error, timeframes_for, write_csv,
 )
 from src.schwab_client import Schwab401Error
 
@@ -115,8 +115,19 @@ class HistoryExportTab(QWidget):
         return label
 
     def init_ui(self):
+        # Scrollable like the Settings tab: the page is taller than the default window once the
+        # results list shows, and a scroll bar beats controls squeezing into each other.
+        main_layout = QVBoxLayout()
+        self.setLayout(main_layout)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        main_layout.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
         layout = QVBoxLayout()
-        self.setLayout(layout)
+        content.setLayout(layout)
+
         layout.addWidget(TabTitle("Price History Export"))
 
         layout.addWidget(self._helper(
@@ -157,6 +168,9 @@ class HistoryExportTab(QWidget):
             "Intra-day: two files per symbol, 1-minute (about 6 weeks) and 5-minute "
             "(about 8 months); times are US Eastern."
         ))
+        add_vertical_spacer(layout, "sm")
+        self.budget_label = QLabel("")        # live "symbols x files = requests" counter
+        layout.addWidget(self.budget_label)
         add_vertical_spacer(layout, "lg")
 
         # ---- Actions ----
@@ -187,9 +201,23 @@ class HistoryExportTab(QWidget):
         # global stylesheet sets the font, which beats setFont() but not the widget's own stylesheet.
         self.results_box.setStyleSheet(
             _TEXT_FIELD_STYLE + "QPlainTextEdit { font-family: Consolas; font-size: 10pt; }")
+        self.results_box.setMinimumHeight(200)
         self.results_box.setVisible(False)
         layout.addWidget(self.results_box, 1)
         layout.addStretch(0)
+
+        self.symbols_edit.textChanged.connect(self._update_budget)
+        self.daily_check.toggled.connect(self._update_budget)
+        self.intraday_check.toggled.connect(self._update_budget)
+        self._update_budget()
+
+    def _update_budget(self, *_):
+        """Show how many requests this run will make against the per-run limit."""
+        symbols, invalid = parse_symbols(self.symbols_edit.toPlainText())
+        text, over = request_budget_text(len(symbols), len(invalid), self._selected_timeframes())
+        color = "#dc3545" if over else "rgba(255, 255, 255, 0.7)"
+        self.budget_label.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.budget_label.setText(text)
 
     def _selected_timeframes(self) -> list:
         return timeframes_for(self.daily_check.isChecked(), self.intraday_check.isChecked())
@@ -211,13 +239,13 @@ class HistoryExportTab(QWidget):
         if not symbols:
             self.status_label.set_status("❌ Enter at least one symbol.", "error")
             return
-        if len(symbols) > MAX_SYMBOLS:
-            self.status_label.set_status(
-                f"❌ {len(symbols)} symbols entered; the limit is {MAX_SYMBOLS} at a time.", "error")
-            return
         timeframes = self._selected_timeframes()
         if not timeframes:
             self.status_label.set_status("❌ Tick Daily, Intra-day, or both.", "error")
+            return
+        limit_error = request_limit_error(len(symbols), timeframes)
+        if limit_error:
+            self.status_label.set_status(f"❌ {limit_error}", "error")
             return
 
         out_dir = downloads_dir()

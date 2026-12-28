@@ -28,7 +28,9 @@ DAILY = "daily"
 MIN_1 = "1min"
 MIN_5 = "5min"
 BAR_MINUTES = {MIN_1: 1, MIN_5: 5}
-MAX_SYMBOLS = 40     # up to 3 requests per symbol = 120; run one at a time (~0.6s each, ~100/min), under Schwab's ~120/min
+# One request per symbol per file. Requests run one at a time (~0.6s each, ~100 a minute measured
+# 2026-12-28), and Schwab allows roughly 120 a minute, so one run is capped at 120 requests.
+MAX_REQUESTS = 120
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-]{1,10}$")
 _SPLIT_RE = re.compile(r"[\s,;]+")
@@ -57,6 +59,38 @@ def parse_symbols(text: str):
 def timeframes_for(daily: bool, intraday: bool) -> list:
     """Timeframes to fetch for the tab's two checkboxes; Intra-day means both 1 and 5 minute."""
     return ([DAILY] if daily else []) + ([MIN_1, MIN_5] if intraday else [])
+
+
+def request_limit_error(n_symbols: int, timeframes: list):
+    """Message explaining why this many symbols x files is too many for one run, or None if OK."""
+    per_symbol = len(timeframes)
+    requests = n_symbols * per_symbol
+    if per_symbol == 0 or requests <= MAX_REQUESTS:
+        return None
+    allowed = MAX_REQUESTS // per_symbol
+    files = f"{per_symbol} file" + ("s" if per_symbol > 1 else "")
+    return (f"{n_symbols} symbols x {files} each = {requests} requests, over the limit of "
+            f"{MAX_REQUESTS} per run. With this selection you can do up to {allowed} symbols "
+            f"({n_symbols - allowed} too many).")
+
+
+def request_budget_text(n_symbols: int, n_invalid: int, timeframes: list):
+    """Live counter line for the tab: (text, over_limit). Uses the same arithmetic as the
+    submit-time check (request_limit_error), so the two always agree."""
+    if not timeframes:
+        return "Tick Daily and/or Intra-day to see the request count.", False
+    per_symbol = len(timeframes)
+    requests = n_symbols * per_symbol
+    symbols = f"{n_symbols} symbol" + ("" if n_symbols == 1 else "s")
+    files = f"{per_symbol} file" + ("" if per_symbol == 1 else "s")
+    text = f"{symbols} × {files} = {requests} of {MAX_REQUESTS} requests"
+    excess = n_symbols - MAX_REQUESTS // per_symbol      # symbols beyond what this selection allows
+    over = excess > 0
+    if over:
+        text += f"  -  too many: remove {excess} symbol" + ("" if excess == 1 else "s")
+    if n_invalid:
+        text += f"  -  {n_invalid} entr" + ("y isn't" if n_invalid == 1 else "ies aren't") + " a valid ticker"
+    return text, over
 
 
 def default_filename(symbol: str, timeframe: str, today=None) -> str:
