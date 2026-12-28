@@ -34,9 +34,16 @@ ShaolinTrading_Package/
 
 ## Updating an install
 
-1. Build a new ZIP and copy it over.
-2. Back up `.env`, `tokens\` and `data\` (not in the ZIP, so extracting over the folder keeps them).
-3. Extract over the existing folder, overwriting, and restart.
+Use `scripts/upgrade_trading.bat`. Copy it into the folder that contains `ShaolinTrading\` (e.g. `C:\Trading\`), put the new `ShaolinTrading_Deployment_*.zip` next to it (or in Downloads), close the app, and double-click it (or pass a ZIP path as the first argument).
+
+- It refuses to run while `ShaolinTrading.exe` is open, and never kills it.
+- It unpacks to a staging folder and checks the ZIP first, so a damaged or wrong ZIP changes nothing.
+- It backs up `.env`, `tokens\` and `data\` (`orders.db`, `user_settings.json`) to `_upgrade_backups\<timestamp>\`.
+- It replaces **only** `ShaolinTrading.exe`, `_internal\` and `env.template` (the old ones go into the same backup folder). `.env`, `tokens\`, `data\`, `logs\` and any other file you added are never touched, and stale files from older builds don't linger.
+- If a step fails (e.g. a file is locked) it puts the old version back automatically. Every run is logged to `upgrade_log.txt` next to the script.
+- Each backup holds a full copy of the previous app (about 280 MB, measured, mostly `_internal\`). After a successful upgrade only the newest 3 backups are kept (`KEEP_BACKUPS` at the top of the script); older `_upgrade_backups\<timestamp>` folders are deleted automatically, and a failed run never prunes or leaves a backup behind. Plan for about 1.5 GB free on the drive during an upgrade.
+
+Manual fallback: back up `.env`, `tokens\` and `data\`, then extract the ZIP over the existing folder (they aren't in the ZIP, so they survive; stale files from older builds are left behind).
 
 ## Release checklist
 
