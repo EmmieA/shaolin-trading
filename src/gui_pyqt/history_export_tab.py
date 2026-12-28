@@ -1,105 +1,270 @@
-"""TEMPORARY: Price History tab - export daily candles for one symbol to a CSV file.
+"""TEMPORARY: Price History tab - export daily and/or intra-day candles to CSV files.
 
 Remove together with src/price_history_export.py (see the note at the top of that file).
 """
-from datetime import date
 from pathlib import Path
 
 import qtawesome as qta
 from loguru import logger
-from PyQt6.QtCore import QSize, QUrl
+from PyQt6.QtCore import QSize, QStandardPaths, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtCore import Qt
 
-from src.gui_pyqt.components import InfoLabel, StatusLabel, TabTitle
+from src.gui_pyqt.components import (
+    ChipButton, InfoLabel, OutlinedButton, StatusLabel, TabTitle,
+)
+from src.gui_pyqt.spacing import add_vertical_spacer
 from src.price_history_export import (
-    MIN_YEAR, candles_to_rows, default_filename, fetch_daily_candles,
-    normalize_symbol, write_csv,
+    DAILY, MAX_SYMBOLS, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles,
+    parse_symbols, timeframes_for, write_csv,
 )
 from src.schwab_client import Schwab401Error
 
+TIMEFRAME_LABEL = {DAILY: "daily", MIN_1: "1-minute", MIN_5: "5-minute"}
+
+_TEXT_FIELD_STYLE = """
+    QPlainTextEdit {
+        background-color: #252525;
+        color: #e0e0e0;
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 8px 12px;
+    }
+    QPlainTextEdit:hover { border-color: #4a4a4a; }
+    QPlainTextEdit:focus { border-color: #14b8a6; background-color: #2a2a2a; }
+"""
+
+_CHECKBOX_STYLE = """
+    QPushButton#iconCheck {
+        background: transparent;
+        border: none;
+        color: #e0e0e0;
+        padding: 4px 8px 4px 0px;
+        min-height: 32px;
+        font-size: 11pt;
+        text-align: left;
+    }
+    QPushButton#iconCheck:hover { background: transparent; color: #ffffff; }
+    QPushButton#iconCheck:pressed { background: transparent; }
+"""
+
+
+def downloads_dir() -> Path:
+    """The current Windows user's Downloads folder.
+
+    Asks the OS (Qt wraps the Windows "known folder" lookup), so it follows a relocated
+    Downloads folder; falls back to ~/Downloads, then ~.
+    """
+    path = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+    if path and Path(path).is_dir():
+        return Path(path)
+    fallback = Path.home() / "Downloads"
+    return fallback if fallback.is_dir() else Path.home()
+
+
+class IconCheckBox(QPushButton):
+    """Checkbox drawn like the Buy tab's table checkboxes: a green filled box when checked,
+    a gray outline when not. It never takes keyboard focus, so no focus/selection rectangle
+    can show up next to it.
+    """
+
+    def __init__(self, text: str, checked: bool = False, icon_size: int = 28, parent=None):
+        super().__init__(f" {text}", parent)
+        self.setObjectName("iconCheck")
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setIconSize(QSize(icon_size, icon_size))
+        self.setStyleSheet(_CHECKBOX_STYLE)
+        self.toggled.connect(self._update_icon)
+        self.setChecked(checked)
+        self._update_icon(checked)
+
+    def _update_icon(self, checked: bool):
+        if checked:
+            self.setIcon(qta.icon('mdi6.checkbox-marked', color='#28a745'))
+        else:
+            self.setIcon(qta.icon('mdi6.checkbox-blank-outline', color='#6c757d'))
+
 
 class HistoryExportTab(QWidget):
-    """Pick a symbol and a start year, get a CSV of daily Date/Open/High/Low/Close/Volume."""
+    """Enter symbols, tick Daily and/or Intra-day, get one CSV per symbol and timeframe."""
 
     def __init__(self, schwab_client=None, main_window=None):
         super().__init__()
         self.schwab_client = schwab_client
         self.main_window = main_window
-        self._last_dir = None
-        self._saved_path = None
+        self._out_dir = None
         self.init_ui()
+
+    @staticmethod
+    def _helper(text: str) -> InfoLabel:
+        """Small grey help text, lined up with the field above it (InfoLabel's default has side padding)."""
+        label = InfoLabel(text)
+        label.setStyleSheet(label.styleSheet().replace("padding: 4px;", "padding: 0px;"))
+        label.setWordWrap(True)
+        return label
+
+    @staticmethod
+    def _field_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setStyleSheet("font-weight: bold;")
+        return label
 
     def init_ui(self):
         layout = QVBoxLayout()
         self.setLayout(layout)
         layout.addWidget(TabTitle("Price History Export"))
-        layout.addWidget(InfoLabel(
-            "Downloads daily prices for one symbol as a CSV file (Date, Open, High, Low, Close, "
-            "Volume): regular market hours, adjusted for stock splits, from January 1 of the "
-            "start year to today."
+
+        layout.addWidget(self._helper(
+            "Downloads the longest history Schwab provides, one CSV file per symbol and timeframe "
+            "(Date, Open, High, Low, Close, Volume), regular market hours only. "
+            "Files are saved to your Downloads folder."
         ))
+        add_vertical_spacer(layout, "lg")
 
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        layout.addLayout(row)
+        # ---- Symbols ----
+        layout.addWidget(self._field_label("Symbols"))
+        add_vertical_spacer(layout, "sm")
+        self.symbols_edit = QPlainTextEdit()
+        self.symbols_edit.setPlaceholderText("e.g.  NVDA, AMD TSLA JPM")
+        self.symbols_edit.setFixedHeight(96)
+        self.symbols_edit.setMaximumWidth(640)
+        self.symbols_edit.setStyleSheet(_TEXT_FIELD_STYLE)
+        layout.addWidget(self.symbols_edit)
+        add_vertical_spacer(layout, "xs")
+        layout.addWidget(self._helper("Separate symbols with spaces or commas."))
+        add_vertical_spacer(layout, "lg")
 
-        row.addWidget(QLabel("Symbol:"))
-        self.symbol_edit = QLineEdit()
-        self.symbol_edit.setPlaceholderText("e.g. NVDA")
-        self.symbol_edit.setMaxLength(10)
-        self.symbol_edit.setFixedWidth(120)
-        self.symbol_edit.returnPressed.connect(self.export_csv)
-        row.addWidget(self.symbol_edit)
+        # ---- Timeframe ----
+        layout.addWidget(self._field_label("Timeframe"))
+        add_vertical_spacer(layout, "sm")
+        check_row = QHBoxLayout()
+        check_row.setContentsMargins(-5, 0, 0, 0)
+        self.daily_check = IconCheckBox("Daily", checked=True)
+        self.intraday_check = IconCheckBox("Intra-day (1 and 5-minute)")
+        check_row.addWidget(self.daily_check)
+        check_row.addSpacing(32)
+        check_row.addWidget(self.intraday_check)
+        check_row.addStretch()
+        layout.addLayout(check_row)
+        add_vertical_spacer(layout, "xs")
+        layout.addWidget(self._helper(
+            "Daily: up to 20 years, adjusted for stock splits.   "
+            "Intra-day: two files per symbol, 1-minute (about 6 weeks) and 5-minute "
+            "(about 8 months); times are US Eastern."
+        ))
+        add_vertical_spacer(layout, "lg")
 
-        row.addWidget(QLabel("Start year:"))
-        self.year_spin = QSpinBox()
-        this_year = date.today().year
-        self.year_spin.setRange(MIN_YEAR, this_year)
-        self.year_spin.setValue(max(MIN_YEAR, this_year - 3))
-        self.year_spin.setFixedWidth(90)
-        row.addWidget(self.year_spin)
-
-        self.export_btn = QPushButton(" Export CSV")
-        self.export_btn.setIcon(qta.icon('mdi6.download', color='white'))
-        self.export_btn.setIconSize(QSize(24, 24))
+        # ---- Actions ----
+        btn_row = QHBoxLayout()
+        self.export_btn = ChipButton(
+            text="Download CSVs", icon="mdi6.download", color="#4FC3F7", icon_size=24)
         self.export_btn.clicked.connect(self.export_csv)
-        row.addWidget(self.export_btn)
-        row.addStretch()
-
-        status_row = QHBoxLayout()
-        self.status_label = StatusLabel("")
-        status_row.addWidget(self.status_label, 1)
-        self.open_folder_btn = QPushButton("Open folder")
+        btn_row.addWidget(self.export_btn)
+        btn_row.addSpacing(16)
+        self.open_folder_btn = OutlinedButton(
+            text="Open Downloads folder", icon="mdi6.folder-open-outline", color="#2196F3")
         self.open_folder_btn.setVisible(False)
         self.open_folder_btn.clicked.connect(self.open_folder)
-        status_row.addWidget(self.open_folder_btn)
-        layout.addLayout(status_row)
+        btn_row.addWidget(self.open_folder_btn)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
+        add_vertical_spacer(layout, "md")
 
-        layout.addStretch()
+        # ---- Results ----
+        self.status_label = StatusLabel("")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        add_vertical_spacer(layout, "sm")
+
+        self.results_box = QPlainTextEdit()
+        self.results_box.setReadOnly(True)
+        # Monospace so file names and dates read exactly. Must be a single family here: the app's
+        # global stylesheet sets the font, which beats setFont() but not the widget's own stylesheet.
+        self.results_box.setStyleSheet(
+            _TEXT_FIELD_STYLE + "QPlainTextEdit { font-family: Consolas; font-size: 10pt; }")
+        self.results_box.setVisible(False)
+        layout.addWidget(self.results_box, 1)
+        layout.addStretch(0)
+
+    def _selected_timeframes(self) -> list:
+        return timeframes_for(self.daily_check.isChecked(), self.intraday_check.isChecked())
+
+    def _set_progress(self, text: str):
+        self.status_label.set_status(text, "info")
+        QApplication.processEvents()
 
     def export_csv(self):
         self.open_folder_btn.setVisible(False)
-        try:
-            symbol = normalize_symbol(self.symbol_edit.text())
-        except ValueError as e:
-            self.status_label.set_status(f"❌ {e}", "error")
+        self.results_box.clear()
+        self.results_box.setVisible(False)
+
+        symbols, invalid = parse_symbols(self.symbols_edit.toPlainText())
+        if invalid:
+            self.status_label.set_status(
+                "❌ These don't look like ticker symbols: " + ", ".join(invalid), "error")
             return
-        self.symbol_edit.setText(symbol)
-        year = self.year_spin.value()
+        if not symbols:
+            self.status_label.set_status("❌ Enter at least one symbol.", "error")
+            return
+        if len(symbols) > MAX_SYMBOLS:
+            self.status_label.set_status(
+                f"❌ {len(symbols)} symbols entered; the limit is {MAX_SYMBOLS} at a time.", "error")
+            return
+        timeframes = self._selected_timeframes()
+        if not timeframes:
+            self.status_label.set_status("❌ Tick Daily, Intra-day, or both.", "error")
+            return
+
+        out_dir = downloads_dir()
+        self._out_dir = out_dir
+        jobs = [(s, tf) for s in symbols for tf in timeframes]
+        lines, saved, failed = [], 0, 0
+        auth_expired = False
 
         self.export_btn.setEnabled(False)
-        self.status_label.set_status(f"Fetching {symbol}...", "info")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            candles = fetch_daily_candles(self.schwab_client, symbol, year)
-            rows, dropped_today = candles_to_rows(candles)
-        except Schwab401Error:
-            self.status_label.set_status("❌ Authentication expired", "error")
+            for i, (symbol, tf) in enumerate(jobs, 1):
+                name = f"{symbol} {TIMEFRAME_LABEL[tf]}"
+                self._set_progress(f"Fetching {name} ({i} of {len(jobs)})...")
+                try:
+                    candles = fetch_candles(self.schwab_client, symbol, tf)
+                    rows, _dropped = candles_to_rows(candles, tf)
+                    if not rows:
+                        raise ValueError("No completed data yet")
+                    path = out_dir / default_filename(symbol, tf)
+                    write_csv(path, rows)
+                except Schwab401Error:
+                    auth_expired = True
+                    break
+                except PermissionError:
+                    failed += 1
+                    lines.append(f"✗ {name}: can't write the file (is it open in Excel?)")
+                    continue
+                except Exception as e:
+                    logger.error(f"Price history export failed for {name}: {e}")
+                    failed += 1
+                    lines.append(f"✗ {name}: {e}")
+                    continue
+                saved += 1
+                lines.append(f"✓ {name}: {len(rows)} rows ({rows[0][0]} to {rows[-1][0]}) -> {path.name}")
+                logger.info(f"Exported {len(rows)} {tf} rows for {symbol} to {path}")
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.export_btn.setEnabled(True)
+
+        if lines:
+            self.results_box.setPlainText("\n".join(lines))
+            self.results_box.setVisible(True)
+
+        if auth_expired:
+            self.status_label.set_status(
+                f"❌ Authentication expired ({saved} saved before it stopped)", "error")
             if self.main_window and hasattr(self.main_window, 'handle_401_error'):
                 self.main_window.handle_401_error()
             else:
@@ -108,51 +273,18 @@ class HistoryExportTab(QWidget):
                     "Please go to Settings and click 'Re-authenticate with Schwab'."
                 )
             return
-        except Exception as e:
-            logger.error(f"Price history fetch failed for {symbol}: {e}")
-            self.status_label.set_status(f"❌ {e}", "error")
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-            self.export_btn.setEnabled(True)
 
-        start_dir = self._last_dir or self._default_dir()
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save price history",
-            str(Path(start_dir) / default_filename(symbol, year)),
-            "CSV files (*.csv)",
-        )
-        if not path:
-            self.status_label.set_status("Export cancelled (nothing saved)", "warning")
-            return
-
-        try:
-            write_csv(path, rows)
-        except OSError as e:
-            logger.error(f"Could not write {path}: {e}")
-            self.status_label.set_status("❌ Could not save the file", "error")
-            QMessageBox.critical(
-                self, "Could Not Save",
-                f"Couldn't write the file:\n{path}\n\n{e}\n\nIf it is open in Excel, close it and try again."
-            )
-            return
-
-        self._saved_path = path
-        self._last_dir = str(Path(path).parent)
-        msg = f"✓ Saved {len(rows)} rows ({rows[0][0]} to {rows[-1][0]}) to {path}"
-        if rows[0][0][:4] > str(year):
-            msg += f"  -  Schwab has no {symbol} data before {rows[0][0]}"
-        if dropped_today:
-            msg += "  -  today's session isn't over, so today was left out"
-        self.status_label.set_status(msg, "success")
-        self.open_folder_btn.setVisible(True)
-        logger.info(f"Exported {len(rows)} daily rows for {symbol} from {year} to {path}")
+        if saved:
+            self.open_folder_btn.setVisible(True)
+        summary = f"{saved} file(s) saved to {out_dir}"
+        if failed:
+            summary += f"; {failed} failed"
+        if not saved:
+            self.status_label.set_status("❌ Nothing was saved", "error")
+        else:
+            self.status_label.set_status(
+                ("⚠️ " if failed else "✓ ") + summary, "warning" if failed else "success")
 
     def open_folder(self):
-        if self._saved_path:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self._saved_path).parent)))
-
-    @staticmethod
-    def _default_dir() -> str:
-        docs = Path.home() / "Documents"
-        return str(docs if docs.is_dir() else Path.home())
+        if self._out_dir:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._out_dir)))
