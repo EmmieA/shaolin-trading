@@ -17,6 +17,7 @@ from src.gui_pyqt.manual_tab import ManualOrderTab
 from src.gui_pyqt.active_orders_tab import ActiveOrdersTab
 from src.gui_pyqt.history_tab import HistoryTab
 from src.gui_pyqt.settings_tab import SettingsTab
+from src.gui_pyqt.history_export_tab import HistoryExportTab  # TEMPORARY
 from src.database.db import OrderDatabase
 from src.schwab_client import SchwabClient
 from src.excel_reader_matrix import ExcelMatrixReader
@@ -78,6 +79,7 @@ class MainWindow(QMainWindow):
         self.active_orders_tab = ActiveOrdersTab(self.db, self.schwab_client, self)
         self.history_tab = HistoryTab(self.db)
         self.settings_tab = SettingsTab(self.schwab_client)
+        self.history_export_tab = HistoryExportTab(self.schwab_client, self)  # TEMPORARY
         
         # Add tabs
         self.tabs.addTab(self.buy_tab, "Buy Orders")
@@ -91,17 +93,29 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.sell_tab, "Sell Orders")
         self.tabs.setTabIcon(1, qta.icon('mdi6.run-fast', color='#F42F21', scale_factor=1.25))
         
-        self.tabs.addTab(self.manual_tab, "Manual Orders")
-        self.tabs.setTabIcon(2, qta.icon('mdi6.keyboard-outline', color='#FFC107'))
-        
         self.tabs.addTab(self.active_orders_tab, "Active Orders")
-        self.tabs.setTabIcon(3, qta.icon('mdi6.chart-areaspline', color='white'))
+        self.tabs.setTabIcon(2, qta.icon('mdi6.chart-areaspline', color='white'))
+        
+        self.tabs.addTab(self.manual_tab, "Manual Orders")
+        self.tabs.setTabIcon(3, qta.icon('mdi6.keyboard-outline', color='#FFC107'))
         
         self.tabs.addTab(self.history_tab, "History")
         self.tabs.setTabIcon(4, qta.icon('mdi6.archive-clock-outline', color='white'))
         
         self.tabs.addTab(self.settings_tab, "Settings")
         self.tabs.setTabIcon(5, qta.icon('mdi6.cog', color='white'))
+        
+        # TEMPORARY tab: remove with src/price_history_export.py (see note there)
+        self.tabs.addTab(self.history_export_tab, "Price History")
+        self.tabs.setTabIcon(6, qta.icon('mdi6.file-chart-outline', color='#4FC3F7'))
+        
+        # Open wide enough to show every tab without scrolling the tab bar (capped to the screen)
+        tab_bar = self.tabs.tabBar()
+        tab_bar.ensurePolished()  # apply the stylesheet's tab padding before measuring
+        wanted_width = tab_bar.sizeHint().width() + 60
+        screen = self.screen()
+        max_width = screen.availableGeometry().width() if screen else wanted_width
+        self.resize(min(max(wanted_width, 1000), max_width), 700)
         
         # Create menu bar
         self.create_menu_bar()
