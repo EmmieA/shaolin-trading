@@ -234,3 +234,21 @@ def test_fetch_other_errors():
         fetch_candles(wrap(FakeClient(200, json.dumps({"candles": [], "empty": True}))), "ZZZZ", DAILY)
     with pytest.raises(ValueError):
         fetch_candles(wrap(FakeClient(200, BODY)), "MU", "weekly")
+
+
+def test_fetch_with_date_range_uses_those_days_eastern():
+    from datetime import date, timezone
+    from src.price_history_export import date_range_error
+    client = FakeClient(200, BODY)
+    fetch_candles(wrap(client), "MU", DAILY, date(2025, 1, 6), date(2025, 1, 10))
+    k = client.kwargs
+    assert k["start_datetime"].astimezone(timezone.utc).isoformat().startswith("2025-01-06T05:00")
+    assert k["end_datetime"].date() == date(2025, 1, 11) or k["end_datetime"].date() == date(2025, 1, 10)
+    assert date_range_error(date(2025, 2, 1), date(2025, 1, 1)) is not None
+    assert date_range_error(date(2025, 1, 1), date(2025, 2, 1), today=date(2025, 3, 1)) is None
+
+
+def test_date_range_filename():
+    from datetime import date
+    assert default_filename("MU", DAILY, start=date(2025, 1, 6), end=date(2025, 1, 10)) == \
+        "MU_daily_2025-01-06_to_2025-01-10.csv"

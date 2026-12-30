@@ -17,7 +17,7 @@ Regular market hours only. Daily candles are split-adjusted.
 import csv
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytz
 
@@ -93,14 +93,40 @@ def request_budget_text(n_symbols: int, n_invalid: int, timeframes: list):
     return text, over
 
 
-def default_filename(symbol: str, timeframe: str, today=None) -> str:
+def default_filename(symbol: str, timeframe: str, today=None, start: date = None,
+                     end: date = None) -> str:
+    """File name; a custom date range is spelled out, otherwise today's date is used."""
     label = "daily" if timeframe == DAILY else f"intraday_{timeframe}"
+    if start and end:
+        return f"{symbol}_{label}_{start.isoformat()}_to_{end.isoformat()}.csv"
     stamp = (today or datetime.now()).strftime("%Y-%m-%d")
     return f"{symbol}_{label}_{stamp}.csv"
 
 
-def fetch_candles(schwab_client, symbol: str, timeframe: str) -> list:
-    """Fetch the maximum available history for one symbol as raw candles.
+def date_range_error(start: date, end: date, today: date = None):
+    """Message if a custom range is unusable, else None."""
+    today = today or datetime.now(_EASTERN).date()
+    if start > end:
+        return "The start date must be on or before the end date."
+    if start > today:
+        return "The start date can't be in the future."
+    return None
+
+
+def _range_bounds(start: date, end: date, now: datetime):
+    """UTC datetimes for [start of start day, end of end day] in US Eastern, end capped at now."""
+    start_dt = _EASTERN.localize(datetime.combine(start, time.min)).astimezone(timezone.utc)
+    end_dt = _EASTERN.localize(datetime.combine(end, time.max)).astimezone(timezone.utc)
+    return start_dt, min(end_dt, now)
+
+
+def fetch_candles(schwab_client, symbol: str, timeframe: str, start_date: date = None,
+                  end_date: date = None) -> list:
+    """Fetch history for one symbol as raw candles.
+
+    With no dates (all time) this is the maximum Schwab provides. With start_date and end_date
+    (inclusive, US Eastern calendar days) only that window is requested; Schwab still can't go
+    back further than its retention limit, so an older start just returns what exists.
 
     Raises Schwab401Error if not authenticated / token rejected, ValueError if no data,
     RuntimeError for any other HTTP failure.
@@ -111,12 +137,15 @@ def fetch_candles(schwab_client, symbol: str, timeframe: str) -> list:
 
     ph = client.PriceHistory
     now = datetime.now(timezone.utc)
+    custom = start_date is not None and end_date is not None
+    if custom:
+        range_start, range_end = _range_bounds(start_date, end_date, now)
     if timeframe == DAILY:
         kwargs = dict(
             period_type=ph.PeriodType.YEAR,
             frequency_type=ph.FrequencyType.DAILY,
             frequency=ph.Frequency.DAILY,
-            start_datetime=now - timedelta(days=20 * 365),
+            start_datetime=range_start if custom else now - timedelta(days=20 * 365),
         )
     elif timeframe in BAR_MINUTES:
         # Ask for a year; Schwab silently returns only what it keeps (1min ~47 days, 5min ~259 days).
@@ -124,13 +153,13 @@ def fetch_candles(schwab_client, symbol: str, timeframe: str) -> list:
             frequency_type=ph.FrequencyType.MINUTE,
             frequency=(ph.Frequency.EVERY_MINUTE if timeframe == MIN_1
                        else ph.Frequency.EVERY_FIVE_MINUTES),
-            start_datetime=now - timedelta(days=365),
+            start_datetime=range_start if custom else now - timedelta(days=365),
         )
     else:
         raise ValueError(f"Unknown timeframe '{timeframe}'")
 
     resp = client.get_price_history(
-        symbol, end_datetime=now, need_extended_hours_data=False, **kwargs
+        symbol, end_datetime=range_end if custom else now, need_extended_hours_data=False, **kwargs
     )
     if resp.status_code == 401:
         raise Schwab401Error("Schwab rejected the token (HTTP 401)")
@@ -140,7 +169,8 @@ def fetch_candles(schwab_client, symbol: str, timeframe: str) -> list:
     # parse_float=str keeps every price exactly as Schwab wrote it (no float re-formatting).
     candles = json.loads(resp.text, parse_float=str).get("candles") or []
     if not candles:
-        raise ValueError("No data returned (check the symbol)")
+        raise ValueError("No data in that date range" if custom
+                         else "No data returned (check the symbol)")
     return candles
 
 

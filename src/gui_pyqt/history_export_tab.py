@@ -6,10 +6,10 @@ from pathlib import Path
 
 import qtawesome as qta
 from loguru import logger
-from PyQt6.QtCore import QSize, QStandardPaths, Qt, QUrl
+from PyQt6.QtCore import QDate, QSize, QStandardPaths, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+    QApplication, QDateEdit, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
@@ -18,7 +18,8 @@ from src.gui_pyqt.components import (
 )
 from src.gui_pyqt.spacing import add_vertical_spacer
 from src.price_history_export import (
-    DAILY, MIN_1, MIN_5, candles_to_rows, default_filename, fetch_candles, parse_symbols,
+    DAILY, MIN_1, MIN_5, candles_to_rows, date_range_error, default_filename, fetch_candles,
+    parse_symbols,
     request_budget_text, request_limit_error, timeframes_for, write_csv,
 )
 from src.schwab_client import Schwab401Error
@@ -35,6 +36,20 @@ _TEXT_FIELD_STYLE = """
     }
     QPlainTextEdit:hover { border-color: #4a4a4a; }
     QPlainTextEdit:focus { border-color: #14b8a6; background-color: #2a2a2a; }
+"""
+
+_DATE_STYLE = """
+    QDateEdit {
+        background-color: #252525;
+        color: #e0e0e0;
+        border: 1px solid #3a3a3a;
+        border-radius: 6px;
+        padding: 6px 10px;
+        min-width: 120px;
+    }
+    QDateEdit:hover { border-color: #4a4a4a; }
+    QDateEdit:focus { border-color: #14b8a6; }
+    QDateEdit:disabled { color: #6c757d; background-color: #1e1e1e; }
 """
 
 _CHECKBOX_STYLE = """
@@ -131,46 +146,79 @@ class HistoryExportTab(QWidget):
         layout.addWidget(TabTitle("Price History Export"))
 
         layout.addWidget(self._helper(
-            "Downloads the longest history Schwab provides, one CSV file per symbol and timeframe "
+            "Downloads the history Schwab provides (all of it, or a date range you pick), one CSV file per symbol and timeframe "
             "(Date, Open, High, Low, Close, Volume), regular market hours only. "
             "Files are saved to your Downloads folder."
         ))
         add_vertical_spacer(layout, "lg")
 
-        # ---- Symbols ----
-        layout.addWidget(self._field_label("Symbols"))
-        add_vertical_spacer(layout, "sm")
+        # ---- Symbols (left column) and Timeframe (right column), side by side ----
+        columns = QHBoxLayout()
+        columns.setSpacing(48)
+        columns.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        symbols_col = QVBoxLayout()
+        symbols_col.setSpacing(0)
+        symbols_col.addWidget(self._field_label("Symbols"))
+        add_vertical_spacer(symbols_col, "sm")
         self.symbols_edit = QPlainTextEdit()
         self.symbols_edit.setPlaceholderText("e.g.  NVDA, AMD TSLA JPM")
-        self.symbols_edit.setFixedHeight(96)
-        self.symbols_edit.setMaximumWidth(640)
+        self.symbols_edit.setFixedHeight(160)
         self.symbols_edit.setStyleSheet(_TEXT_FIELD_STYLE)
-        layout.addWidget(self.symbols_edit)
-        add_vertical_spacer(layout, "xs")
-        layout.addWidget(self._helper("Separate symbols with spaces or commas."))
-        add_vertical_spacer(layout, "lg")
+        symbols_col.addWidget(self.symbols_edit)
+        add_vertical_spacer(symbols_col, "xs")
+        helper = self._helper("Separate symbols with spaces or commas.")
+        symbols_col.addWidget(helper)
+        symbols_col.addStretch()
+        columns.addLayout(symbols_col, 1)
 
-        # ---- Timeframe ----
-        layout.addWidget(self._field_label("Timeframe"))
-        add_vertical_spacer(layout, "sm")
-        check_row = QHBoxLayout()
-        check_row.setContentsMargins(-5, 0, 0, 0)
+        timeframe_col = QVBoxLayout()
+        timeframe_col.setSpacing(0)
+        timeframe_col.addWidget(self._field_label("Timeframe"))
+        add_vertical_spacer(timeframe_col, "sm")
         self.daily_check = IconCheckBox("Daily", checked=True)
         self.intraday_check = IconCheckBox("Intra-day (1 and 5-minute)")
-        check_row.addWidget(self.daily_check)
-        check_row.addSpacing(32)
-        check_row.addWidget(self.intraday_check)
-        check_row.addStretch()
-        layout.addLayout(check_row)
-        add_vertical_spacer(layout, "xs")
-        layout.addWidget(self._helper(
+        timeframe_col.addWidget(self.daily_check, 0, Qt.AlignmentFlag.AlignLeft)
+        timeframe_col.addWidget(self.intraday_check, 0, Qt.AlignmentFlag.AlignLeft)
+        add_vertical_spacer(timeframe_col, "xs")
+        timeframe_col.addWidget(self._helper(
             "Daily: up to 20 years, adjusted for stock splits.   "
             "Intra-day: two files per symbol, 1-minute (about 6 weeks) and 5-minute "
             "(about 8 months); times are US Eastern."
         ))
-        add_vertical_spacer(layout, "sm")
+        add_vertical_spacer(timeframe_col, "sm")
         self.budget_label = QLabel("")        # live "symbols x files = requests" counter
-        layout.addWidget(self.budget_label)
+        self.budget_label.setWordWrap(True)
+        timeframe_col.addWidget(self.budget_label)
+        timeframe_col.addStretch()
+        columns.addLayout(timeframe_col, 1)
+
+        layout.addLayout(columns)
+        add_vertical_spacer(layout, "md")
+
+        # ---- Date range ----
+        layout.addWidget(self._field_label("Date range"))
+        add_vertical_spacer(layout, "sm")
+        self.all_time_check = IconCheckBox("All time (longest history available)", checked=True)
+        layout.addWidget(self.all_time_check)
+        date_row = QHBoxLayout()
+        today = QDate.currentDate()
+        self.start_date = self._make_date_edit(today.addYears(-1), today)
+        self.end_date = self._make_date_edit(today, today)
+        date_row.addWidget(QLabel("From"))
+        date_row.addWidget(self.start_date)
+        date_row.addSpacing(16)
+        date_row.addWidget(QLabel("To"))
+        date_row.addWidget(self.end_date)
+        date_row.addStretch()
+        layout.addLayout(date_row)
+        add_vertical_spacer(layout, "xs")
+        layout.addWidget(self._helper(
+            "Untick All time to choose start and end dates (inclusive, US Eastern). Schwab only keeps "
+            "so much history, so a start date earlier than that returns what exists."
+        ))
+        self.all_time_check.toggled.connect(self._update_date_enabled)
+        self._update_date_enabled(True)
         add_vertical_spacer(layout, "lg")
 
         # ---- Actions ----
@@ -211,6 +259,19 @@ class HistoryExportTab(QWidget):
         self.intraday_check.toggled.connect(self._update_budget)
         self._update_budget()
 
+    @staticmethod
+    def _make_date_edit(value: QDate, maximum: QDate) -> QDateEdit:
+        edit = QDateEdit(value)
+        edit.setCalendarPopup(True)
+        edit.setDisplayFormat("yyyy-MM-dd")
+        edit.setMaximumDate(maximum)
+        edit.setStyleSheet(_DATE_STYLE)
+        return edit
+
+    def _update_date_enabled(self, all_time: bool):
+        self.start_date.setEnabled(not all_time)
+        self.end_date.setEnabled(not all_time)
+
     def _update_budget(self, *_):
         """Show how many requests this run will make against the per-run limit."""
         symbols, invalid = parse_symbols(self.symbols_edit.toPlainText())
@@ -243,6 +304,13 @@ class HistoryExportTab(QWidget):
         if not timeframes:
             self.status_label.set_status("❌ Tick Daily, Intra-day, or both.", "error")
             return
+        start = end = None
+        if not self.all_time_check.isChecked():
+            start, end = self.start_date.date().toPyDate(), self.end_date.date().toPyDate()
+            range_error = date_range_error(start, end)
+            if range_error:
+                self.status_label.set_status(f"❌ {range_error}", "error")
+                return
         limit_error = request_limit_error(len(symbols), timeframes)
         if limit_error:
             self.status_label.set_status(f"❌ {limit_error}", "error")
@@ -261,11 +329,11 @@ class HistoryExportTab(QWidget):
                 name = f"{symbol} {TIMEFRAME_LABEL[tf]}"
                 self._set_progress(f"Fetching {name} ({i} of {len(jobs)})...")
                 try:
-                    candles = fetch_candles(self.schwab_client, symbol, tf)
+                    candles = fetch_candles(self.schwab_client, symbol, tf, start, end)
                     rows, _dropped = candles_to_rows(candles, tf)
                     if not rows:
-                        raise ValueError("No completed data yet")
-                    path = out_dir / default_filename(symbol, tf)
+                        raise ValueError("No data in that date range" if start else "No completed data yet")
+                    path = out_dir / default_filename(symbol, tf, start=start, end=end)
                     write_csv(path, rows)
                 except Schwab401Error:
                     auth_expired = True
